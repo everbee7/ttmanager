@@ -1,3 +1,5 @@
+import { contentToPlain } from "@/lib/richText";
+import { RichTextView } from "@/components/RichTextEditor";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
@@ -148,7 +150,7 @@ function TaskRow({ task, taskTypes, periods, timezone, selected, active, onClick
         <span className="min-w-0 flex-1 truncate font-semibold">{task.title}</span>
         <span className={`rounded px-2 py-1 text-[11px] ${priorityClass(task.priority)}`}>{task.priority}</span>
       </div>
-      <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{task.content ?? "No content added yet."}</div>
+      <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{contentToPlain(task.content) || "No content added yet."}</div>
       <div className="mt-2 flex gap-1.5 overflow-hidden">
         {type && <Badge>{type.name}</Badge>}
         {task.dueAtUtc && <Badge>{formatZoned(task.dueAtUtc, timezone, "h:mm a")}</Badge>}
@@ -190,7 +192,8 @@ function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { sele
               ["Due", selection.item.dueAtUtc ? formatZoned(selection.item.dueAtUtc, timezone, "EEE, MMM d, h:mm a") : "No due date"],
               ["Created", formatZoned(selection.item.createdAtUtc, timezone, "MMM d, h:mm a")]
             ]}
-          content={selection.item.content ?? "No content added yet."}
+          content={selection.item.content ?? ""}
+          rich
           relatedTitle="Linked periods"
           related={linkedPeriods.map((period) => `${formatZoned(period.startAtUtc, timezone, "h:mm a")} ${period.title}`)}
         />
@@ -211,7 +214,7 @@ function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { sele
   );
 }
 
-function DetailCard({ title, meta, rows, content, relatedTitle, related }: { title: string; meta: string; rows: Array<[string, string]>; content: string; relatedTitle: string; related: string[] }) {
+function DetailCard({ title, meta, rows, content, rich, relatedTitle, related }: { title: string; meta: string; rows: Array<[string, string]>; content: string; rich?: boolean; relatedTitle: string; related: string[] }) {
   return (
     <div className="mt-4 rounded-[12px] border border-line bg-surface p-4">
       <div className="text-[12px] uppercase text-muted">{meta}</div>
@@ -219,7 +222,11 @@ function DetailCard({ title, meta, rows, content, relatedTitle, related }: { tit
       <dl className="mt-4 space-y-3 text-[13px]">
         {rows.map(([label, value]) => <div key={label} className="flex justify-between gap-4 border-t border-line pt-3"><dt className="text-muted">{label}</dt><dd className="text-right text-ink">{value}</dd></div>)}
       </dl>
-      <div className="scroll-smooth-ui mt-4 max-h-56 overflow-auto whitespace-pre-line break-words rounded-[10px] border border-line bg-panel p-3 text-[13px] leading-5 text-muted">{content}</div>
+      {rich && contentToPlain(content) ? (
+        <RichTextView value={content} className="scroll-smooth-ui mt-4 max-h-56 overflow-auto rounded-[10px] border border-line bg-panel p-3 text-[13px] text-muted" />
+      ) : (
+        <div className="scroll-smooth-ui mt-4 max-h-56 overflow-auto whitespace-pre-line break-words rounded-[10px] border border-line bg-panel p-3 text-[13px] leading-5 text-muted">{rich ? "No content added yet." : content}</div>
+      )}
       <h4 className="mt-4 text-[12px] font-semibold uppercase text-muted">{relatedTitle}</h4>
       <div className="mt-2 space-y-2">
         {related.map((item) => <div key={item} className="rounded-[10px] border border-line bg-panel px-3 py-2 text-[13px]">{item}</div>)}

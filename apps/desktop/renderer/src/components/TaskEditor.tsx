@@ -3,6 +3,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { CalendarClock, Search, X } from "lucide-react";
 import type { RecurrenceRule, Task, TaskType, TimePeriod } from "@shared/contracts";
 import { dateInputValue, formatZoned, timeInputValue, zonedWallTimeToUtc } from "@/lib/datetime";
+import { RichTextEditor } from "@/components/RichTextEditor";
+import { normalizeEditorHtml } from "@/lib/richText";
 
 type Props = {
   open: boolean;
@@ -32,6 +34,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   const [periodQuery, setPeriodQuery] = useState("");
+  const [editorSession, setEditorSession] = useState(0);
   const visiblePeriods = useMemo(() => {
     const normalized = periodQuery.trim().toLowerCase();
     const sorted = collapseLinkedPeriodOptions(periods).sort((a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc));
@@ -43,6 +46,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
       setDraft(initial);
       setError("");
       setPeriodQuery("");
+      setEditorSession((value) => value + 1);
     }
   }, [open, initial]);
 
@@ -51,11 +55,13 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
       setError("Title is required.");
       return;
     }
-    const dueAtUtc = draft.dueDate ? zonedWallTimeToUtc(draft.dueDate, draft.dueTime || "09:00", defaultTimezone) : null;
+    // The due date is optional. Clearing it on an existing task must send "" so
+    // the service removes the date (null means "leave unchanged" on update).
+    const dueAtUtc = draft.dueDate ? zonedWallTimeToUtc(draft.dueDate, draft.dueTime || "09:00", defaultTimezone) : task?.dueAtUtc ? "" : null;
     onSave({
       id: task?.id,
       title: draft.title.trim(),
-      content: draft.content.trim() ? draft.content.trim() : null,
+      content: normalizeEditorHtml(draft.content),
       priority: draft.priority,
       typeId: draft.typeId || null,
       dueAtUtc,
@@ -76,7 +82,10 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
           </div>
           <div className="space-y-4 overflow-auto p-5">
             <Field label="Title"><input className="input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} autoFocus /></Field>
-            <Field label="Content"><textarea className="input min-h-20 resize-none" value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} placeholder="Add task notes, acceptance criteria, or context." /></Field>
+            <div className="block text-[13px] font-medium text-muted">
+              <span className="mb-1 block">Content</span>
+              <RichTextEditor value={task?.content ?? null} resetKey={`${task?.id ?? "new"}:${editorSession}`} onChange={(html) => setDraft((current) => ({ ...current, content: html }))} placeholder="Add task notes, acceptance criteria, or a checklist." />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Priority">
                 <select className="input" value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value as Task["priority"] })}>
@@ -89,9 +98,19 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
                   {taskTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
                 </select>
               </Field>
-              <Field label="Due date"><input className="input" type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} /></Field>
-              <Field label="Due time"><input className="input" type="time" value={draft.dueTime} onChange={(e) => setDraft({ ...draft, dueTime: e.target.value })} /></Field>
+              <Field label="Due date (optional)">
+                <div className="relative">
+                  <input className="input pr-8" type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} />
+                  {draft.dueDate && (
+                    <button type="button" className="focus-ring absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[6px] text-muted hover:bg-panel hover:text-ink" onClick={(event) => { event.preventDefault(); setDraft({ ...draft, dueDate: "", dueTime: "" }); }} aria-label="Clear due date" title="Clear due date">
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              </Field>
+              <Field label="Due time"><input className="input disabled:opacity-50" type="time" value={draft.dueTime} disabled={!draft.dueDate} title={draft.dueDate ? undefined : "Pick a date first"} onChange={(e) => setDraft({ ...draft, dueTime: e.target.value })} /></Field>
             </div>
+            {!draft.dueDate && <p className="-mt-2 text-[12px] text-muted">No due date: the task stays unscheduled and won't send a reminder.</p>}
             <Field label="Linked periods">
               <div className="rounded-[12px] border border-line bg-surface p-2">
                 <div className="mb-2 flex items-center gap-2 rounded-[10px] border border-line bg-panel px-3 py-2 text-muted">

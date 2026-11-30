@@ -102,7 +102,29 @@ export const AppSettingsSchema = z.object({
   quietHoursStart: z.string(),
   quietHoursEnd: z.string(),
   defaultSnoozeMinutes: z.number().int().min(5),
-  boardSteps: z.array(BoardStepSchema).nullish().transform((value) => value?.length ? value : DEFAULT_BOARD_STEPS)
+  boardSteps: z.array(BoardStepSchema).nullish().transform((value) => value?.length ? value : DEFAULT_BOARD_STEPS),
+  intervalReminders: z.array(z.lazy(() => IntervalReminderSchema)).nullish().transform((value) => value ?? []),
+  hideAlertsFromCapture: z.boolean().default(true),
+  activityTrackingEnabled: z.boolean().default(true),
+  activityIdleMinutes: z.number().int().default(10)
+});
+
+export const IntervalReminderSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  message: z.string().default(""),
+  intervalMinutes: z.number().int().min(1),
+  enabled: z.boolean(),
+  onlyWhenActive: z.boolean().default(true),
+  activeStart: z.string().default(""),
+  activeEnd: z.string().default(""),
+  days: z.array(z.number().int().min(0).max(6)).nullish().transform((value) => value ?? [])
+});
+
+export const ActivitySessionSchema = z.object({
+  id: z.string(),
+  startUtc: z.string(),
+  endUtc: z.string()
 });
 
 export const CreateTaskSchema = z.object({
@@ -176,6 +198,13 @@ export type TimePeriod = z.infer<typeof TimePeriodSchema>;
 export type RecurrenceRule = z.infer<typeof RecurrenceRuleSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 export type BoardStep = z.infer<typeof BoardStepSchema>;
+export type IntervalReminder = z.infer<typeof IntervalReminderSchema>;
+export type ActivitySession = z.infer<typeof ActivitySessionSchema>;
+
+export type ReminderRuntimeState = "counting" | "paused" | "snoozed" | "alert" | "off-hours" | "disabled" | "muted";
+export type ReminderRuntimeStatus = { id: string; state: ReminderRuntimeState; remainingMs: number; intervalMs: number };
+export type WorklogStatus = { enabled: boolean; state: "active" | "idle" | "locked" | "off"; idleSeconds: number; sessionStartUtc: string | null; lastInputUtc: string | null };
+export type TimerState = { status: "idle" | "running" | "paused" | "finished"; label: string; durationMs: number; remainingMs: number; endsAtMs: number | null; updatedAtMs: number };
 export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;
 export type CreatePeriodInput = z.infer<typeof CreatePeriodSchema>;
 export type UpdateTaskInput = z.infer<typeof UpdateTaskSchema>;

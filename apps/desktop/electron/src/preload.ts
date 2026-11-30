@@ -24,7 +24,10 @@ type ApiRequest =
   | { type: "reminders.snooze"; payload: { id: string; minutes: number } }
   | { type: "templates.list" }
   | { type: "templates.save"; payload: { name: string; date: string } }
-  | { type: "templates.apply"; payload: { templateId: string; date: string } };
+  | { type: "templates.apply"; payload: { templateId: string; date: string } }
+  | { type: "settings.get" }
+  | { type: "activity.list"; payload: { fromUtc: string; toUtc: string } }
+  | { type: "activity.delete"; payload: { id: string } };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Snapshot = unknown;
 type CreateTaskInput = unknown;
@@ -57,6 +60,31 @@ contextBridge.exposeInMainWorld("tt", {
   listTemplates: () => invoke({ type: "templates.list" }),
   saveTemplate: (name: string, date: string) => invoke({ type: "templates.save", payload: { name, date } }),
   applyTemplate: (templateId: string, date: string) => invoke({ type: "templates.apply", payload: { templateId, date } }),
+  getSettings: () => invoke({ type: "settings.get" }),
+  listActivity: (fromUtc: string, toUtc: string) => invoke({ type: "activity.list", payload: { fromUtc, toUtc } }),
+  deleteActivity: (id: string) => invoke({ type: "activity.delete", payload: { id } }),
+  settingsChanged: () => ipcRenderer.invoke("settings:changed"),
+  reminders: {
+    status: () => ipcRenderer.invoke("reminders:status"),
+    test: (id: string) => ipcRenderer.invoke("reminders:test", id),
+    restart: (id: string) => ipcRenderer.invoke("reminders:restart", id)
+  },
+  worklog: {
+    status: () => ipcRenderer.invoke("worklog:status")
+  },
+  timer: {
+    get: () => ipcRenderer.invoke("timer:get"),
+    start: (durationMs: number, label: string) => ipcRenderer.invoke("timer:start", { durationMs, label }),
+    pause: () => ipcRenderer.invoke("timer:pause"),
+    resume: () => ipcRenderer.invoke("timer:resume"),
+    reset: () => ipcRenderer.invoke("timer:reset"),
+    add: (ms: number) => ipcRenderer.invoke("timer:add", ms),
+    onChange: (handler: (state: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);
+      ipcRenderer.on("timer:state", listener);
+      return () => ipcRenderer.removeListener("timer:state", listener);
+    }
+  },
   onNavigate: (handler: (path: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, path: string) => handler(path);
     ipcRenderer.on("app:navigate", listener);

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, Snapshot, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput } from "../../../../packages/shared-types/src/contracts";
+import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -29,6 +29,25 @@ declare global {
       listTemplates: () => Promise<ApiResponse<import("../../../../packages/shared-types/src/contracts").DailyTemplate[]>>;
       saveTemplate: (name: string, date: string) => Promise<ApiResponse<unknown>>;
       applyTemplate: (templateId: string, date: string) => Promise<ApiResponse<unknown>>;
+      getSettings: () => Promise<ApiResponse<unknown>>;
+      listActivity: (fromUtc: string, toUtc: string) => Promise<ApiResponse<unknown>>;
+      deleteActivity: (id: string) => Promise<ApiResponse<unknown>>;
+      settingsChanged: () => Promise<void>;
+      reminders: {
+        status: () => Promise<ReminderRuntimeStatus[]>;
+        test: (id: string) => Promise<void>;
+        restart: (id: string) => Promise<void>;
+      };
+      worklog: { status: () => Promise<WorklogStatus> };
+      timer: {
+        get: () => Promise<TimerState>;
+        start: (durationMs: number, label: string) => Promise<TimerState>;
+        pause: () => Promise<TimerState>;
+        resume: () => Promise<TimerState>;
+        reset: () => Promise<TimerState>;
+        add: (ms: number) => Promise<TimerState>;
+        onChange: (handler: (state: TimerState) => void) => () => void;
+      };
       onNavigate: (handler: (path: string) => void) => () => void;
       window: { minimize: () => void; close: () => void };
     };

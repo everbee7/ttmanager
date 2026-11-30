@@ -278,6 +278,29 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		}
 	case "data.clear":
 		writeOK(w, map[string]bool{"cleared": true}, s.ClearData())
+	case "settings.get":
+		writeOK(w, s.PublicSettings(), nil)
+	case "activity.record":
+		var input store.ActivitySession
+		if decode(w, req.Payload, &input) {
+			writeOK(w, map[string]bool{"recorded": true}, s.RecordActivity(input))
+		}
+	case "activity.list":
+		var input struct {
+			FromUTC string `json:"fromUtc"`
+			ToUTC   string `json:"toUtc"`
+		}
+		if decode(w, req.Payload, &input) {
+			data, err := s.ListActivity(input.FromUTC, input.ToUTC)
+			writeOK(w, data, err)
+		}
+	case "activity.delete":
+		var input struct {
+			ID string `json:"id"`
+		}
+		if decode(w, req.Payload, &input) {
+			writeOK(w, map[string]bool{"deleted": true}, s.DeleteActivity(input.ID))
+		}
 	case "templates.list":
 		data, err := s.ListTemplates()
 		writeOK(w, data, err)
@@ -301,7 +324,7 @@ func mirrorAfterRPC(svc appService, requestType string) {
 		return
 	}
 	switch requestType {
-	case "snapshot", "templates.list", "reminders.due":
+	case "snapshot", "templates.list", "reminders.due", "settings.get", "activity.record", "activity.list", "activity.delete":
 		return
 	}
 	snapshot, err := (*svc.store).Snapshot()

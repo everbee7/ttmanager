@@ -88,3 +88,33 @@ button {
   border-color: hsl(var(--accent));
   box-shadow: 0 0 0 2px hsl(var(--accent) / 0.28);
 }
+
+/* Rich text task content (editor and read-only view). Tailwind's reset removes
+   list and heading styles, so they are restored here. */
+.rich-text { line-height: 1.55; overflow-wrap: anywhere; }
+.rich-text > * + * { margin-top: 0.45em; }
+.rich-text p:empty::before { content: "\00a0"; }
+.rich-text h2 { font-size: 1.15em; font-weight: 700; color: hsl(var(--ink)); }
+.rich-text h3 { font-size: 1.05em; font-weight: 700; color: hsl(var(--ink)); }
+.rich-text strong { font-weight: 700; color: hsl(var(--ink)); }
+.rich-text em { font-style: italic; }
+.rich-text u { text-decoration: underline; }
+.rich-text s { text-decoration: line-through; }
+.rich-text a { color: hsl(var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+.rich-text ul { list-style: disc; padding-left: 1.35em; }
+.rich-text ol { list-style: decimal; padding-left: 1.5em; }
+.rich-text li > p { margin: 0; }
+.rich-text li + li { margin-top: 0.15em; }
+.rich-text blockquote { border-left: 3px solid hsl(var(--line)); padding-left: 0.75em; color: hsl(var(--muted)); }
+.rich-text code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: hsl(var(--surface)); border-radius: 4px; padding: 0.05em 0.3em; }
+.rich-text pre { font-family: "Cascadia Code", Consolas, monospace; background: hsl(var(--surface)); border: 1px solid hsl(var(--line)); border-radius: 8px; padding: 0.6em 0.75em; overflow-x: auto; }
+.rich-text pre code { background: none; padding: 0; }
+.rich-text hr { border: 0; border-top: 1px solid hsl(var(--line)); }
+.rich-text ul[data-type="taskList"] { list-style: none; padding-left: 0.1em; }
+.rich-text ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5em; }
+.rich-text ul[data-type="taskList"] li > label { flex: 0 0 auto; margin-top: 0.2em; user-select: none; }
+.rich-text ul[data-type="taskList"] li > div { flex: 1 1 auto; min-width: 0; }
+.rich-text ul[data-type="taskList"] li[data-checked="true"] > div { color: hsl(var(--muted)); text-decoration: line-through; }
+.rich-text input[type="checkbox"] { accent-color: hsl(var(--accent)); width: 14px; height: 14px; }
+.rich-text-editor { min-height: 104px; }
+.rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }

@@ -36,11 +36,25 @@ func (s *Store) settings() Settings {
 		QuietHoursEnd:        valueDefault(values["quietHoursEnd"], "07:00"),
 		DefaultSnoozeMinutes: atoiDefault(values["defaultSnoozeMinutes"], 15),
 		BoardSteps:           parseBoardSteps(values["boardSteps"]),
+		IntervalReminders:       parseIntervalReminders(values["intervalReminders"]),
+		HideAlertsFromCapture:   values["hideAlertsFromCapture"] != "false",
+		ActivityTrackingEnabled: values["activityTrackingEnabled"] != "false",
+		ActivityIdleMinutes:     clampInt(atoiDefault(values["activityIdleMinutes"], 10), 1, 120),
 	}
 }
 
+func clampInt(value, low, high int) int {
+	if value < low {
+		return low
+	}
+	if value > high {
+		return high
+	}
+	return value
+}
+
 func defaultSettings() Settings {
-	return Settings{Theme: "system", DefaultTimezone: "America/Denver", MinimizeToTray: true, CloseToTray: true, SnapIntervalMinutes: 15, TimeFormat: "12h", NotificationsEnabled: true, PeriodNotifications: true, TaskNotifications: true, QuietHoursStart: "22:00", QuietHoursEnd: "07:00", DefaultSnoozeMinutes: 15, BoardSteps: defaultBoardSteps()}
+	return Settings{Theme: "system", DefaultTimezone: "America/Denver", MinimizeToTray: true, CloseToTray: true, SnapIntervalMinutes: 15, TimeFormat: "12h", NotificationsEnabled: true, PeriodNotifications: true, TaskNotifications: true, QuietHoursStart: "22:00", QuietHoursEnd: "07:00", DefaultSnoozeMinutes: 15, BoardSteps: defaultBoardSteps(), IntervalReminders: defaultIntervalReminders(), HideAlertsFromCapture: true, ActivityTrackingEnabled: true, ActivityIdleMinutes: 10}
 }
 
 func (s *Store) taskTypes() []TaskType {

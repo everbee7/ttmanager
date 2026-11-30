@@ -1,5 +1,5 @@
 import { Outlet, NavLink } from "react-router-dom";
-import { CalendarDays, CheckSquare, Clock3, History, LayoutDashboard, Menu, PieChart, Settings, Search, Plus } from "lucide-react";
+import { Activity, BellRing, CalendarDays, CheckSquare, Clock3, LayoutDashboard, Menu, Settings, Search, Plus, Timer as TimerIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -7,14 +7,17 @@ import { useUiStore } from "@/store/uiStore";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { useTimer } from "@/lib/useTimer";
+import { formatClock } from "@/components/ui";
 
 const nav = [
   { to: "/", label: "Today", icon: LayoutDashboard },
   { to: "/timeline", label: "Timeline", icon: Clock3 },
   { to: "/tasks", label: "Tasks", icon: CheckSquare },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
-  { to: "/history", label: "History", icon: History },
-  { to: "/reports", label: "Reports", icon: PieChart },
+  { to: "/reminders", label: "Reminders", icon: BellRing },
+  { to: "/worklog", label: "Work log", icon: Activity },
+  { to: "/timer", label: "Timer", icon: TimerIcon },
   { to: "/settings", label: "Settings", icon: Settings }
 ];
 
@@ -100,7 +103,10 @@ export function AppShell() {
           <Outlet />
         </main>
         <footer className="flex h-8 items-center justify-between border-t border-line bg-panel px-5 text-[12px] text-muted">
-          <span>Scheduler active</span>
+          <span className="flex items-center gap-3">
+            <span>Scheduler active</span>
+            <FooterTimer onOpen={() => navigate("/timer")} />
+          </span>
           <span>{data ? `${data.tasks.filter((t) => t.status !== "completed").length} open tasks` : "Connecting to local service"}</span>
         </footer>
       </div>
@@ -121,5 +127,16 @@ function AppActivityOverlay({ label }: { label: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function FooterTimer({ onOpen }: { onOpen: () => void }) {
+  const { state, remainingMs } = useTimer();
+  if (!state || state.status === "idle") return null;
+  const text = state.status === "finished" ? "Timer done" : `${state.status === "paused" ? "Paused " : ""}${formatClock(remainingMs)}`;
+  return (
+    <button className={`focus-ring inline-flex items-center gap-1.5 rounded-[6px] px-1.5 tabular-nums hover:text-ink ${state.status === "finished" ? "text-current" : "text-accent"}`} onClick={onOpen} title={state.label || "Timer"}>
+      <TimerIcon size={12} /> {text}
+    </button>
   );
 }
