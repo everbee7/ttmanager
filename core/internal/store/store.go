@@ -79,8 +79,12 @@ type Settings struct {
 	QuietHoursEnabled    bool   `json:"quietHoursEnabled"`
 	QuietHoursStart      string `json:"quietHoursStart"`
 	QuietHoursEnd        string `json:"quietHoursEnd"`
-	DefaultSnoozeMinutes int         `json:"defaultSnoozeMinutes"`
-	BoardSteps           []BoardStep `json:"boardSteps"`
+	DefaultSnoozeMinutes    int                `json:"defaultSnoozeMinutes"`
+	BoardSteps              []BoardStep        `json:"boardSteps"`
+	IntervalReminders       []IntervalReminder `json:"intervalReminders"`
+	HideAlertsFromCapture   bool               `json:"hideAlertsFromCapture"`
+	ActivityTrackingEnabled bool               `json:"activityTrackingEnabled"`
+	ActivityIdleMinutes     int                `json:"activityIdleMinutes"`
 }
 
 type NotificationHistory struct {
@@ -220,6 +224,9 @@ func (s *Store) Migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_periods_start ON time_periods(start_at_utc)`,
 		`CREATE INDEX IF NOT EXISTS idx_periods_end ON time_periods(end_at_utc)`,
 		`CREATE INDEX IF NOT EXISTS idx_reminders_lookup ON reminders(status, remind_at_utc)`,
+	}
+	if err := s.migrateWorklog(); err != nil {
+		return err
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {

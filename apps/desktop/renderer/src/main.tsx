@@ -1,15 +1,16 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createHashRouter, RouterProvider } from "react-router-dom";
+import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { AppShell } from "./shell/AppShell";
 import { TodayPage } from "./pages/TodayPage";
 import { TimelinePage } from "./pages/TimelinePage";
 import { TasksPage } from "./pages/TasksPage";
 import { SimplePage } from "./pages/SimplePage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { ReportsPage } from "./pages/ReportsPage";
+import { RemindersPage } from "./pages/RemindersPage";
+import { WorklogPage } from "./pages/WorklogPage";
+import { TimerPage } from "./pages/TimerPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import "./styles.css";
 
@@ -37,8 +38,11 @@ const router = createHashRouter([
       { path: "timeline", element: <TimelinePage /> },
       { path: "tasks", element: <TasksPage /> },
       { path: "calendar", element: <CalendarPage /> },
-      { path: "history", element: <HistoryPage /> },
-      { path: "reports", element: <ReportsPage /> },
+      { path: "reminders", element: <RemindersPage /> },
+      { path: "worklog", element: <WorklogPage /> },
+      { path: "timer", element: <TimerPage /> },
+      { path: "history", element: <Navigate to="/" replace /> },
+      { path: "reports", element: <Navigate to="/" replace /> },
       { path: "settings", element: <SettingsPage /> }
     ]
   }

@@ -1,3 +1,4 @@
+import { contentToPlain } from "@/lib/richText";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -344,7 +345,7 @@ function PeriodDetail({ period, allPeriods, tasks, timezone, onUnlinkTask, onEdi
                       <X size={14} />
                     </button>
                   </div>
-                  <div className="mt-1 line-clamp-2 text-[12px] text-muted">{task.content ?? "No content added yet."}</div>
+                  <div className="mt-1 line-clamp-2 text-[12px] text-muted">{contentToPlain(task.content) || "No content added yet."}</div>
                   <div className="mt-2 text-[11px] uppercase text-muted">{task.status}</div>
                 </div>
               ))}

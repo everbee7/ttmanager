@@ -29,8 +29,28 @@ func (s *Store) UpdateSettings(values map[string]any) error {
 	allowed := map[string]bool{
 		"theme": true, "defaultTimezone": true, "startWithWindows": true, "minimizeToTray": true, "closeToTray": true, "snapIntervalMinutes": true, "timeFormat": true,
 		"notificationsEnabled": true, "periodNotifications": true, "taskNotifications": true, "quietHoursEnabled": true, "quietHoursStart": true, "quietHoursEnd": true, "defaultSnoozeMinutes": true,
+		"hideAlertsFromCapture": true, "activityTrackingEnabled": true, "activityIdleMinutes": true,
 	}
 	for key, value := range values {
+		if key == "intervalReminders" {
+			bytes, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			var reminders []IntervalReminder
+			if err := json.Unmarshal(bytes, &reminders); err != nil {
+				return errors.New("invalid reminders")
+			}
+			normalized, err := normalizeIntervalReminders(reminders)
+			if err != nil {
+				return err
+			}
+			encoded, _ := json.Marshal(normalized)
+			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES('intervalReminders',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(encoded)); err != nil {
+				return err
+			}
+			continue
+		}
 		if key == "boardSteps" {
 			bytes, err := json.Marshal(value)
 			if err != nil {
@@ -239,6 +259,7 @@ func ImportJSONSnapshot(db *sql.DB, path string) error {
 		"quietHoursEnd":        snapshot.Settings.QuietHoursEnd,
 		"defaultSnoozeMinutes": intString(snapshot.Settings.DefaultSnoozeMinutes),
 		"boardSteps":           boardStepsString(snapshot.Settings.BoardSteps),
+		"intervalReminders":    intervalRemindersString(snapshot.Settings.IntervalReminders),
 	} {
 		if value != "" {
 			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)`, key, value); err != nil {
@@ -269,6 +290,18 @@ func ImportJSONSnapshot(db *sql.DB, path string) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func intervalRemindersString(reminders []IntervalReminder) string {
+	if reminders == nil {
+		return ""
+	}
+	normalized, err := normalizeIntervalReminders(reminders)
+	if err != nil {
+		return ""
+	}
+	encoded, _ := json.Marshal(normalized)
+	return string(encoded)
 }
 
 func boardStepsString(steps []BoardStep) string {
