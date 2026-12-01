@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -21,11 +21,13 @@ declare global {
       linkTaskPeriod: (taskId: string, periodId: string) => Promise<ApiResponse<unknown>>;
       unlinkTaskPeriod: (taskId: string, periodId: string) => Promise<ApiResponse<unknown>>;
       updateSettings: (payload: Partial<import("../../../../packages/shared-types/src/contracts").AppSettings>) => Promise<ApiResponse<unknown>>;
-      exportData: (format: "json" | "csv") => Promise<ApiResponse<{ path: string }>>;
-      backupData: () => Promise<ApiResponse<{ path: string }>>;
-      restoreData: (path: string) => Promise<ApiResponse<unknown>>;
       clearData: () => Promise<ApiResponse<unknown>>;
-      chooseRestoreFile: () => Promise<string | null>;
+      data: {
+        exportTo: (format: "json" | "csv") => Promise<DataTransferResult>;
+        backupTo: () => Promise<DataTransferResult>;
+        restoreFrom: () => Promise<DataTransferResult>;
+        showInFolder: (path: string) => Promise<boolean>;
+      };
       listTemplates: () => Promise<ApiResponse<import("../../../../packages/shared-types/src/contracts").DailyTemplate[]>>;
       saveTemplate: (name: string, date: string) => Promise<ApiResponse<unknown>>;
       applyTemplate: (templateId: string, date: string) => Promise<ApiResponse<unknown>>;

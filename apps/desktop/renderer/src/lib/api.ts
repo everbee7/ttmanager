@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ActivitySessionSchema, SnapshotSchema, type ActivitySession, type AppSettings, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
+import { ActivitySessionSchema, SnapshotSchema, type ActivitySession, type AppSettings, type DataTransferResult, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type RpcRequest = { type: string; payload?: unknown };
@@ -53,9 +53,6 @@ function electronRpc<T>(request: RpcRequest): Promise<ApiResponse<T>> {
       return tt.listActivity(payload.fromUtc, payload.toUtc) as Promise<ApiResponse<T>>;
     }
     case "activity.delete": return tt.deleteActivity((request.payload as { id: string }).id) as Promise<ApiResponse<T>>;
-    case "data.export": return tt.exportData((request.payload as { format: "json" | "csv" }).format) as Promise<ApiResponse<T>>;
-    case "data.backup": return tt.backupData() as Promise<ApiResponse<T>>;
-    case "data.restore": return tt.restoreData((request.payload as { path: string }).path) as Promise<ApiResponse<T>>;
     case "data.clear": return tt.clearData() as Promise<ApiResponse<T>>;
     case "templates.list": return tt.listTemplates() as Promise<ApiResponse<T>>;
     case "templates.save": {
@@ -163,21 +160,32 @@ export async function updateSettings(input: Partial<AppSettings>) {
   await window.tt?.settingsChanged?.().catch(() => undefined);
 }
 
-export async function exportData(format: "json" | "csv") {
-  const response = await rpc<{ path: string }>({ type: "data.export", payload: { format } });
-  if (!response.ok) throw new Error(response.error.message);
-  return response.data.path;
+/**
+ * Export, backup and restore. In the desktop app these open native Save/Open
+ * dialogs so you choose where files go. The browser dev build has no file
+ * dialogs, so exports land in the data folder instead and restore is unavailable.
+ */
+export async function saveDataFile(kind: "json" | "csv" | "backup"): Promise<DataTransferResult> {
+  const desktop = window.tt?.data;
+  if (desktop) return kind === "backup" ? desktop.backupTo() : desktop.exportTo(kind);
+  const response = kind === "backup"
+    ? await rpc<{ path: string }>({ type: "data.backup", payload: {} })
+    : await rpc<{ path: string }>({ type: "data.export", payload: { format: kind } });
+  return response.ok ? { status: "saved", path: response.data.path } : { status: "error", message: response.error.message };
 }
 
-export async function backupData() {
-  const response = await rpc<{ path: string }>({ type: "data.backup", payload: {} });
-  if (!response.ok) throw new Error(response.error.message);
-  return response.data.path;
+export async function restoreDataFile(): Promise<DataTransferResult> {
+  const desktop = window.tt?.data;
+  if (!desktop) return { status: "error", message: "Restore is only available in the desktop app." };
+  return desktop.restoreFrom();
 }
 
-export async function restoreData(path: string) {
-  const response = await rpc({ type: "data.restore", payload: { path } });
-  if (!response.ok) throw new Error(response.error.message);
+export function canShowInFolder() {
+  return Boolean(window.tt?.data);
+}
+
+export function showInFolder(path: string) {
+  return window.tt?.data.showInFolder(path);
 }
 
 export async function clearData() {
