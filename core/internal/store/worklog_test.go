@@ -112,3 +112,15 @@ func TestRichTextToPlain(t *testing.T) {
 		}
 	}
 }
+
+func TestPeriodReminderBodyUsesPlainText(t *testing.T) {
+	body := periodReminderBody("Work", "", "", `<p>Review <strong>design</strong></p><ul><li><p>mockups</p></li><li><p>copy</p></li></ul>`, "<p>Bring &amp; share notes</p>", 2)
+	want := "Time period started\nCategory: Work\nLinked tasks: 2\n\nReview design\n\n• mockups\n• copy\n\nNotes: Bring & share notes"
+	if body != want {
+		t.Fatalf("got %q\nwant %q", body, want)
+	}
+	// Older periods hold plain text and an empty editor stores nothing.
+	if got := periodReminderBody("", "", "", "Plain line", "<p></p>", 0); got != "Time period started\nLinked tasks: 0\n\nPlain line" {
+		t.Fatalf("got %q", got)
+	}
+}
