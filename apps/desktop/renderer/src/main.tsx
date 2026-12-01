@@ -13,6 +13,10 @@ import { WorklogPage } from "./pages/WorklogPage";
 import { TimerPage } from "./pages/TimerPage";
 import { WindowsPage } from "./pages/WindowsPage";
 import { CalendarPage } from "./pages/CalendarPage";
+import { ColorsPage } from "./pages/ColorsPage";
+import { OverlayPage } from "./pages/OverlayPage";
+import { StickerPage } from "./pages/StickerPage";
+import { ClipsPage } from "./pages/ClipsPage";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -43,11 +47,16 @@ const router = createHashRouter([
       { path: "worklog", element: <WorklogPage /> },
       { path: "timer", element: <TimerPage /> },
       { path: "windows", element: <WindowsPage /> },
+      { path: "colors", element: <ColorsPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
       { path: "settings", element: <SettingsPage /> }
     ]
-  }
+  },
+  // Pages for the app's small tool windows; they have no shell around them.
+  { path: "/overlay", element: <OverlayPage /> },
+  { path: "/sticker", element: <StickerPage /> },
+  { path: "/clips", element: <ClipsPage /> }
 ]);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
