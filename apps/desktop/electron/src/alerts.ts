@@ -48,7 +48,7 @@ export class AlertWindows {
     }
     const alarm = new BrowserWindow({
       width: 540,
-      height: 520,
+      height: alertHeight(spec.body),
       resizable: false,
       frame: false,
       maximizable: false,
@@ -123,6 +123,14 @@ export class AlertWindows {
   }
 }
 
+/** Size the window to the message: no message, a short one, or a long task note. */
+function alertHeight(body: string) {
+  const text = body.trim();
+  if (!text) return 330;
+  const lines = text.split(/\r?\n/).reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 58)), 0);
+  return Math.min(560, 360 + Math.min(lines, 9) * 21);
+}
+
 export function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char));
 }
@@ -169,9 +177,11 @@ function alertHtmlURL(spec: AlertSpec) {
     .mark { width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(135deg, #ffb000, #ff6b00); display: grid; place-items: center;
       color: #111827; font-weight: 900; font-size: 20px; box-shadow: 0 12px 30px rgba(255, 136, 0, .28); }
     .eyebrow { color: #facc15; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-    h1 { margin: 16px 0 0; font-size: 23px; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    h1 { flex: 0 0 auto; margin: 16px 0 0; font-size: 23px; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .body { margin-top: 12px; padding: 14px; border: 1px solid rgba(148,163,184,.18); border-radius: 14px; background: rgba(2,6,23,.42); color: #cbd5e1;
-      font-size: 14px; line-height: 1.5; flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; }
+      font-size: 14px; line-height: 1.5; flex: 0 1 auto; min-height: 0; overflow: hidden; white-space: pre-wrap; }
+    .spacer { flex: 1; }
+    .top, .meta, .actions { flex: 0 0 auto; }
     .meta { margin-top: 12px; display: flex; justify-content: space-between; gap: 10px; color: #94a3b8; font-size: 12px; }
     .actions { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     button { border: 0; border-radius: 12px; min-height: 44px; font: inherit; font-weight: 800; cursor: pointer; -webkit-app-region: no-drag; }
@@ -192,7 +202,8 @@ function alertHtmlURL(spec: AlertSpec) {
       </div>
     </div>
     <h1>${escapeHtml(spec.title)}</h1>
-    <div class="body">${escapeHtml(spec.body)}</div>
+    ${spec.body.trim() ? `<div class="body">${escapeHtml(spec.body)}</div>` : ""}
+    <div class="spacer"></div>
     <div class="meta"><span>${escapeHtml(spec.meta ?? "")}</span><span>${escapeHtml(spec.status ?? "")}</span></div>
     <div class="actions">${buttons}</div>
   </main>

@@ -76,7 +76,7 @@ function Toolbar({ editor }: { editor: Editor }) {
     chain().extendMarkRange("link").setLink({ href: url }).run();
   }
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-line bg-panel/60 px-1.5 py-1" role="toolbar" aria-label="Formatting">
+    <div className="flex flex-wrap items-center gap-0 border-b border-line bg-panel/60 px-1 py-1" role="toolbar" aria-label="Formatting">
       <ToolButton label="Bold (Ctrl+B)" active={active.bold} onClick={() => chain().toggleBold().run()}><Bold size={14} /></ToolButton>
       <ToolButton label="Italic (Ctrl+I)" active={active.italic} onClick={() => chain().toggleItalic().run()}><Italic size={14} /></ToolButton>
       <ToolButton label="Underline (Ctrl+U)" active={active.underline} onClick={() => chain().toggleUnderline().run()}><Underline size={14} /></ToolButton>
@@ -100,7 +100,7 @@ function ToolButton({ label, active, disabled, onClick, children }: { label: str
   return (
     <button
       type="button"
-      className={`focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition disabled:opacity-35 ${active ? "bg-accent/20 text-accent" : "text-muted hover:bg-surface hover:text-ink"}`}
+      className={`focus-ring inline-flex h-7 w-[26px] items-center justify-center rounded-[6px] transition disabled:opacity-35 ${active ? "bg-accent/20 text-accent" : "text-muted hover:bg-surface hover:text-ink"}`}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       disabled={disabled}
@@ -114,7 +114,7 @@ function ToolButton({ label, active, disabled, onClick, children }: { label: str
 }
 
 function Divider() {
-  return <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />;
+  return <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />;
 }
 
 /** Read-only rendering of task content (sanitized). */

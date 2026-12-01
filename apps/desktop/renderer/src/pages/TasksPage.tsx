@@ -163,7 +163,7 @@ export function TasksPage() {
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-[24px] font-semibold">Task board</h1>
-            <p className="text-[13px] text-muted">{visible.length} tasks in {shownSteps.length} columns - drag a column header to move it, use ··· to rename, recolor or delete</p>
+            <p className="text-[13px] text-muted">{visible.length} tasks</p>
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-3 py-2 text-muted"><Search size={15} /><input value={query} onChange={(e) => setQuery(e.target.value)} className="w-56 bg-transparent outline-none" placeholder="Search tasks" /></div>
@@ -251,7 +251,7 @@ export function TasksPage() {
                     </div>
                   ))}
                   <DropGap active={dropTarget?.columnID === column.id && dropTarget.index === column.tasks.length} />
-                  {!column.tasks.length && <div className="rounded-[10px] border border-dashed border-line p-3 text-[13px] text-muted">{column.kind === "custom" ? "Drag tasks here or use +." : "Nothing here."}</div>}
+                  {!column.tasks.length && <div className="rounded-[10px] border border-dashed border-line p-3 text-[13px] text-muted">Empty</div>}
                 </div>
               </section>
             ))}
@@ -363,7 +363,7 @@ function TaskDetailPanel({ task, steps, taskTypes, periods, timezone, onMove, on
         <h2 className="text-[16px] font-semibold">Task details</h2>
         <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] bg-ink px-3 py-2 text-white" onClick={onNew}><Plus size={15} /> New</button>
       </div>
-      {!task ? <p className="text-[13px] text-muted">Select a task to preview details. Editing is available from the Edit button.</p> : (
+      {!task ? <p className="text-[13px] text-muted">No task selected</p> : (
         <div>
           <div className="rounded-[12px] border border-line bg-surface p-4">
             <div className="mb-3 flex items-center gap-2">

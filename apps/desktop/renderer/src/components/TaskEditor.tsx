@@ -84,7 +84,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
             <Field label="Title"><input className="input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} autoFocus /></Field>
             <div className="block text-[13px] font-medium text-muted">
               <span className="mb-1 block">Content</span>
-              <RichTextEditor value={task?.content ?? null} resetKey={`${task?.id ?? "new"}:${editorSession}`} onChange={(html) => setDraft((current) => ({ ...current, content: html }))} placeholder="Add task notes, acceptance criteria, or a checklist." />
+              <RichTextEditor value={task?.content ?? null} resetKey={`${task?.id ?? "new"}:${editorSession}`} onChange={(html) => setDraft((current) => ({ ...current, content: html }))} placeholder="Notes" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Priority">
@@ -98,7 +98,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
                   {taskTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
                 </select>
               </Field>
-              <Field label="Due date (optional)">
+              <Field label="Due date">
                 <div className="relative">
                   <input className="input pr-8" type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} />
                   {draft.dueDate && (
@@ -110,12 +110,11 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
               </Field>
               <Field label="Due time"><input className="input disabled:opacity-50" type="time" value={draft.dueTime} disabled={!draft.dueDate} title={draft.dueDate ? undefined : "Pick a date first"} onChange={(e) => setDraft({ ...draft, dueTime: e.target.value })} /></Field>
             </div>
-            {!draft.dueDate && <p className="-mt-2 text-[12px] text-muted">No due date: the task stays unscheduled and won't send a reminder.</p>}
             <Field label="Linked periods">
               <div className="rounded-[12px] border border-line bg-surface p-2">
                 <div className="mb-2 flex items-center gap-2 rounded-[10px] border border-line bg-panel px-3 py-2 text-muted">
                   <Search size={14} />
-                  <input className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none" value={periodQuery} onChange={(event) => setPeriodQuery(event.target.value)} placeholder="Search periods by title, content, category" />
+                  <input className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none" value={periodQuery} onChange={(event) => setPeriodQuery(event.target.value)} placeholder="Search periods" />
                 </div>
                 <div className="scroll-smooth-ui max-h-64 space-y-2 overflow-auto pr-1">
                   {visiblePeriods.map((period) => {
