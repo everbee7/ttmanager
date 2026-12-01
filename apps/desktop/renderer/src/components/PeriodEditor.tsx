@@ -5,6 +5,8 @@ import { X } from "lucide-react";
 import type { RecurrenceRule, TimePeriod } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
 import { dateInputValue, timeInputValue, zonedWallTimeToUtc } from "@/lib/datetime";
+import { RichTextEditor } from "@/components/RichTextEditor";
+import { normalizeEditorHtml } from "@/lib/richText";
 type RepeatFrequency = RecurrenceRule["frequency"];
 
 type PeriodDraft = {
@@ -43,8 +45,11 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
   const [error, setError] = useState("");
   const [deleteChoiceOpen, setDeleteChoiceOpen] = useState(false);
   const [saveChoiceOpen, setSaveChoiceOpen] = useState(false);
+  // Bumped each time the dialog opens so the editors reload the period's text.
+  const [editorSession, setEditorSession] = useState(0);
   useEffect(() => {
     if (open) {
+      setEditorSession((current) => current + 1);
       setDraft(initial);
       setError("");
       setDeleteChoiceOpen(false);
@@ -77,13 +82,13 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
     onSave({
       id: period?.id,
       title: draft.title.trim(),
-      description: nullable(draft.description),
+      description: normalizeEditorHtml(draft.description),
       startAtUtc,
       endAtUtc,
       sourceTimezone: draft.sourceTimezone.trim() || defaultTimezone,
       category: draft.category.trim() || "Work",
       color: draft.color,
-      notes: nullable(draft.notes),
+      notes: normalizeEditorHtml(draft.notes),
       recurrenceRule: draft.repeat === "none" ? null : {
         frequency: draft.repeat,
         intervalCount: Number(draft.repeatInterval) || 1,
@@ -108,7 +113,9 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
           </div>
           <div className="space-y-4 overflow-auto p-5">
             <Field label="Title"><input className="input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} autoFocus /></Field>
-            <Field label="Description"><textarea className="input min-h-20 resize-none" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
+            <RichField label="Description">
+              <RichTextEditor compact label="Description" placeholder="Description" value={period?.description ?? null} resetKey={`${period?.id ?? "new"}:${editorSession}`} onChange={(html) => setDraft((current) => ({ ...current, description: html }))} />
+            </RichField>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Start date"><input className="input" type="date" value={draft.startDate} onChange={(e) => setDraft({ ...draft, startDate: e.target.value })} /></Field>
               <Field label="Start time"><input className="input" type="time" value={draft.startTime} onChange={(e) => setDraft({ ...draft, startTime: e.target.value })} /></Field>
@@ -124,7 +131,9 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
                 {timezones.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
               </select>
             </Field>
-            <Field label="Notes"><textarea className="input min-h-20 resize-none" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></Field>
+            <RichField label="Notes">
+              <RichTextEditor compact label="Notes" placeholder="Notes" value={period?.notes ?? null} resetKey={`${period?.id ?? "new"}:${editorSession}`} onChange={(html) => setDraft((current) => ({ ...current, notes: html }))} />
+            </RichField>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Repeat">
                 <select className="input" value={draft.repeat} onChange={(e) => setDraft({ ...draft, repeat: e.target.value as RepeatFrequency })}>
@@ -257,7 +266,13 @@ function makeDraft(period: TimePeriod | null, timezone: string): PeriodDraft {
   };
 }
 
-function nullable(value: string) {
-  const trimmed = value.trim();
-  return trimmed ? trimmed : null;
+/** Like Field, but not a <label>: clicking toolbar buttons must not move focus into the text. */
+function RichField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="block text-[13px] font-medium text-muted">
+      <span className="mb-1 block">{label}</span>
+      {children}
+    </div>
+  );
 }
+

@@ -4,7 +4,7 @@ import { CalendarClock, Search, X } from "lucide-react";
 import type { RecurrenceRule, Task, TaskType, TimePeriod } from "@shared/contracts";
 import { dateInputValue, formatZoned, timeInputValue, zonedWallTimeToUtc } from "@/lib/datetime";
 import { RichTextEditor } from "@/components/RichTextEditor";
-import { normalizeEditorHtml } from "@/lib/richText";
+import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
 
 type Props = {
   open: boolean;
@@ -39,7 +39,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
     const normalized = periodQuery.trim().toLowerCase();
     const sorted = collapseLinkedPeriodOptions(periods).sort((a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc));
     if (!normalized) return sorted;
-    return sorted.filter((period) => [period.title, period.description, period.notes, period.category].filter(Boolean).join(" ").toLowerCase().includes(normalized));
+    return sorted.filter((period) => [period.title, contentToPlain(period.description), contentToPlain(period.notes), period.category].filter(Boolean).join(" ").toLowerCase().includes(normalized));
   }, [periodQuery, periods]);
   useEffect(() => {
     if (open) {
@@ -140,7 +140,7 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, on
                               {period.recurrenceRule && <span className="shrink-0 rounded bg-current/10 px-1.5 py-0.5 text-[10px] text-current">repeat</span>}
                             </div>
                             <div className="mt-0.5 text-[11px] text-muted">{formatZoned(period.startAtUtc, defaultTimezone, "MMM d, h:mm a")} - {formatZoned(period.endAtUtc, defaultTimezone, "h:mm a")}</div>
-                            <div className="mt-1 line-clamp-2 text-[12px] leading-4 text-muted">{period.description || period.notes || "No details added yet."}</div>
+                            <div className="mt-1 line-clamp-2 text-[12px] leading-4 text-muted">{contentToPlain(period.description) || contentToPlain(period.notes) || "No details added yet."}</div>
                           </div>
                           <span className={`mt-0.5 h-4 w-4 shrink-0 rounded border ${checked ? "border-accent bg-accent shadow-[inset_0_0_0_3px_hsl(var(--surface))]" : "border-line bg-surface"}`} />
                         </div>
