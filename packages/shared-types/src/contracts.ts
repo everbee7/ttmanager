@@ -106,8 +106,31 @@ export const AppSettingsSchema = z.object({
   intervalReminders: z.array(z.lazy(() => IntervalReminderSchema)).nullish().transform((value) => value ?? []),
   hideAlertsFromCapture: z.boolean().default(true),
   activityTrackingEnabled: z.boolean().default(true),
-  activityIdleMinutes: z.number().int().default(10)
+  activityIdleMinutes: z.number().int().default(10),
+  windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
+
+export const WINDOW_ACTIONS = ["pin", "opacityUp", "opacityDown", "copyText", "screenshot", "reset"] as const;
+export type WindowAction = (typeof WINDOW_ACTIONS)[number];
+
+export const WindowToolsSchema = z.object({
+  enabled: z.boolean(),
+  opacityStep: z.number().int(),
+  hotkeys: z.object({
+    pin: z.string().default(""),
+    opacityUp: z.string().default(""),
+    opacityDown: z.string().default(""),
+    copyText: z.string().default(""),
+    screenshot: z.string().default(""),
+    reset: z.string().default("")
+  })
+});
+
+export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
+  enabled: true,
+  opacityStep: 10,
+  hotkeys: { pin: "Ctrl+Alt+T", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", reset: "Ctrl+Alt+0" }
+};
 
 export const IntervalReminderSchema = z.object({
   id: z.string(),
@@ -199,6 +222,9 @@ export type RecurrenceRule = z.infer<typeof RecurrenceRuleSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 export type BoardStep = z.infer<typeof BoardStepSchema>;
 export type IntervalReminder = z.infer<typeof IntervalReminderSchema>;
+export type WindowToolsSettings = z.infer<typeof WindowToolsSchema>;
+export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
+export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 export type DataTransferResult =
   | { status: "saved"; path: string }
   | { status: "restored"; path: string; safetyBackupPath: string }

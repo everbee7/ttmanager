@@ -1,0 +1,195 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Blend, Camera, Pin, RotateCcw, Type, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
+import { getSnapshot, updateSettings } from "@/lib/api";
+import { captureHotkey, hotkeyParts, sameHotkey } from "@/lib/hotkeys";
+import { DesktopOnlyNotice, PageHeader, Panel, Switch } from "@/components/ui";
+
+const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
+  pin: { label: "Pin on top", icon: Pin },
+  opacityUp: { label: "More opaque", icon: Blend },
+  opacityDown: { label: "More transparent", icon: Blend },
+  copyText: { label: "Copy text", icon: Type },
+  screenshot: { label: "Copy screenshot", icon: Camera },
+  reset: { label: "Reset window", icon: RotateCcw }
+};
+const STEPS = [5, 10, 20, 25];
+
+export function WindowsPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+  const saved = data?.settings.windowTools;
+  const desktop = Boolean(window.tt?.windowTools);
+  const [tools, setTools] = useState<WindowToolsSettings>(DEFAULT_WINDOW_TOOLS);
+  const [state, setState] = useState<WindowToolsState | null>(null);
+  const [recording, setRecording] = useState<WindowAction | null>(null);
+  const save = useMutation({
+    mutationFn: updateSettings,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }),
+    // Never show a hotkey that isn't actually stored.
+    onError: () => { if (saved) setTools(saved); }
+  });
+
+  const savedJson = saved ? JSON.stringify(saved) : "";
+  useEffect(() => {
+    if (saved) setTools(saved);
+  }, [savedJson]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    const load = () => window.tt?.windowTools.state().then((next) => { if (alive) setState(next); }).catch(() => undefined);
+    void load();
+    const handle = window.setInterval(load, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(handle);
+    };
+  }, [desktop]);
+
+  function change(next: WindowToolsSettings) {
+    setTools(next);
+    save.mutate({ windowTools: next });
+  }
+  const setHotkey = (action: WindowAction, accelerator: string) => change({ ...tools, hotkeys: { ...tools.hotkeys, [action]: accelerator } });
+  const isDefault = WINDOW_ACTIONS.every((action) => sameHotkey(tools.hotkeys[action], DEFAULT_WINDOW_TOOLS.hotkeys[action]));
+
+  return (
+    <div className="h-full overflow-auto p-5">
+      <PageHeader title="Windows">
+        {save.isError && <span className="text-[12px] text-urgent" title={save.error.message}>Not saved</span>}
+        <label className="flex items-center gap-2 rounded-[10px] border border-line px-3 py-1.5 text-[13px]">
+          Hotkeys
+          <Switch label="Hotkeys" checked={tools.enabled} onChange={(enabled) => change({ ...tools, enabled })} />
+        </label>
+      </PageHeader>
+
+      {!desktop && <DesktopOnlyNotice />}
+
+      <div className="max-w-[560px]">
+        <Panel
+          title="Hotkeys"
+          actions={!isDefault && <button className="focus-ring rounded-[8px] px-2 py-1 text-[12px] text-muted hover:bg-surface hover:text-ink" onClick={() => change({ ...tools, hotkeys: DEFAULT_WINDOW_TOOLS.hotkeys })}>Reset all</button>}
+        >
+          <div className={`divide-y divide-line ${tools.enabled ? "" : "opacity-50"}`}>
+            {WINDOW_ACTIONS.map((action) => (
+              <HotkeyRow
+                key={action}
+                action={action}
+                value={tools.hotkeys[action]}
+                state={state?.hotkeys[action]}
+                recording={recording === action}
+                usedBy={(accelerator) => WINDOW_ACTIONS.find((other) => other !== action && sameHotkey(tools.hotkeys[other], accelerator)) ?? null}
+                onRecord={(on) => setRecording(on ? action : null)}
+                onChange={(accelerator) => setHotkey(action, accelerator)}
+              />
+            ))}
+          </div>
+          <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[13px]">
+            <span>Opacity step</span>
+            <div className="flex rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label="Opacity step">
+              {STEPS.map((step) => (
+                <button key={step} className={`focus-ring rounded-[8px] px-2.5 py-1 text-[12px] tabular-nums ${tools.opacityStep === step ? "bg-accent font-semibold text-surface" : "text-muted hover:text-ink"}`} aria-pressed={tools.opacityStep === step} onClick={() => change({ ...tools, opacityStep: step })}>
+                  {step}%
+                </button>
+              ))}
+            </div>
+          </div>
+        </Panel>
+
+      </div>
+    </div>
+  );
+}
+
+function HotkeyRow({ action, value, state, recording, usedBy, onRecord, onChange }: { action: WindowAction; value: string; state?: HotkeyState; recording: boolean; usedBy: (accelerator: string) => WindowAction | null; onRecord: (on: boolean) => void; onChange: (accelerator: string) => void }) {
+  const { label, icon: Icon } = ACTIONS[action];
+  const [held, setHeld] = useState<string[]>([]);
+  const [problem, setProblem] = useState("");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const fallback = DEFAULT_WINDOW_TOOLS.hotkeys[action];
+
+  // While recording, global shortcuts are paused so the keys reach this field.
+  useEffect(() => {
+    if (!recording) return;
+    void window.tt?.windowTools.pause(true);
+    setHeld([]);
+    setProblem("");
+    return () => { void window.tt?.windowTools.pause(false); };
+  }, [recording]);
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (!recording) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+    if (plain && event.key === "Escape") return stop();
+    if (plain && (event.key === "Backspace" || event.key === "Delete")) {
+      onChange("");
+      return stop();
+    }
+    const capture = captureHotkey(event.nativeEvent);
+    if (capture.kind === "pending") {
+      setHeld(capture.modifiers);
+      setProblem("");
+    } else if (capture.kind === "invalid") {
+      setProblem(capture.reason);
+    } else {
+      const other = usedBy(capture.accelerator);
+      if (other) {
+        setProblem(`Used by ${ACTIONS[other].label}`);
+        return;
+      }
+      onChange(capture.accelerator);
+      stop();
+    }
+  }
+
+  function stop() {
+    onRecord(false);
+    buttonRef.current?.blur();
+  }
+
+  const warning = !recording && value ? (state === "in-use" ? "In use by another app" : state === "invalid" ? "Not supported" : "") : "";
+  const parts = hotkeyParts(value);
+  return (
+    <div className="flex items-center gap-3 py-2">
+      <Icon size={16} className={`shrink-0 text-muted ${action === "opacityDown" ? "opacity-50" : ""}`} />
+      <span className="min-w-0 flex-1 truncate text-[13px]">{label}</span>
+      {(problem || warning) && <span className="shrink-0 text-[12px] text-urgent">{problem || warning}</span>}
+      <button
+        ref={buttonRef}
+        className={`focus-ring flex h-8 min-w-[136px] items-center justify-center gap-1 rounded-[8px] border px-2 text-[12px] transition ${recording ? "border-accent bg-accent/10 text-accent" : warning ? "border-urgent/50 hover:bg-surface" : "border-line hover:bg-surface"}`}
+        onClick={() => onRecord(!recording)}
+        onKeyDown={onKeyDown}
+        onBlur={() => { if (recording) onRecord(false); }}
+        aria-label={`${label} hotkey`}
+      >
+        {recording ? (held.length ? <KeyCaps parts={[...held, "…"]} /> : "Press keys") : parts.length ? <KeyCaps parts={parts} /> : <span className="text-muted">Not set</span>}
+      </button>
+      <div className="flex w-[52px] shrink-0 justify-end">
+        {value && <RowButton label="Clear" onClick={() => onChange("")}><X size={13} /></RowButton>}
+        {!sameHotkey(value, fallback) && <RowButton label="Reset" onClick={() => onChange(fallback)}><RotateCcw size={13} /></RowButton>}
+      </div>
+    </div>
+  );
+}
+
+function KeyCaps({ parts }: { parts: string[] }) {
+  return (
+    <>
+      {parts.map((part, index) => (
+        <kbd key={`${part}-${index}`} className="rounded-[5px] border border-line bg-panel px-1.5 py-0.5 font-sans text-[11px] font-medium leading-4 text-ink">{part}</kbd>
+      ))}
+    </>
+  );
+}
+
+function RowButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button className={`focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] transition hover:bg-surface text-muted hover:text-ink`} onClick={onClick} aria-label={label} title={label}>
+      {children}
+    </button>
+  );
+}

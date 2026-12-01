@@ -110,6 +110,9 @@ export class DataTransfer {
 
 /** Requests from the renderer must not choose where files are written. */
 export function stripRendererPaths(request: { type: string; payload?: unknown }) {
+  // Reading or changing other apps' windows is only done by the main process
+  // (global hotkeys and the validated windowTools IPC), never by a raw request.
+  if (typeof request?.type !== "string" || request.type.startsWith("window.")) return { type: "__blocked", payload: {} };
   if ((request.type === "data.export" || request.type === "data.backup" || request.type === "data.restore") && request.payload && typeof request.payload === "object") {
     if (request.type === "data.restore") return { type: "__blocked", payload: {} };
     const { path: _ignored, ...rest } = request.payload as Record<string, unknown>;

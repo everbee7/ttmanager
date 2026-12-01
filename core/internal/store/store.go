@@ -85,6 +85,7 @@ type Settings struct {
 	HideAlertsFromCapture   bool               `json:"hideAlertsFromCapture"`
 	ActivityTrackingEnabled bool               `json:"activityTrackingEnabled"`
 	ActivityIdleMinutes     int                `json:"activityIdleMinutes"`
+	WindowTools             WindowTools        `json:"windowTools"`
 }
 
 type NotificationHistory struct {

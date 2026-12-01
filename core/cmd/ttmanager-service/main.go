@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"ttmanager/core/internal/store"
+	"ttmanager/core/internal/winctl"
 )
 
 type rpcRequest struct {
@@ -303,6 +305,10 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 			data, err := s.ListActivity(input.FromUTC, input.ToUTC)
 			writeOK(w, data, err)
 		}
+	case "window.info", "window.togglePin", "window.adjustOpacity", "window.reset", "window.screenshot", "window.copyText":
+		handleWindowRPC(w, req)
+	case "window.resetAll":
+		writeOK(w, map[string]int{"restored": winctl.ResetAll()}, nil)
 	case "activity.delete":
 		var input struct {
 			ID string `json:"id"`
@@ -334,6 +340,9 @@ func mirrorAfterRPC(svc appService, requestType string) {
 	}
 	switch requestType {
 	case "snapshot", "templates.list", "reminders.due", "settings.get", "activity.record", "activity.list", "activity.delete":
+		return
+	}
+	if strings.HasPrefix(requestType, "window.") {
 		return
 	}
 	snapshot, err := (*svc.store).Snapshot()
