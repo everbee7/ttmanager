@@ -11,6 +11,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { RemindersPage } from "./pages/RemindersPage";
 import { WorklogPage } from "./pages/WorklogPage";
 import { TimerPage } from "./pages/TimerPage";
+import { WindowsPage } from "./pages/WindowsPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import "./styles.css";
 
@@ -41,6 +42,7 @@ const router = createHashRouter([
       { path: "reminders", element: <RemindersPage /> },
       { path: "worklog", element: <WorklogPage /> },
       { path: "timer", element: <TimerPage /> },
+      { path: "windows", element: <WindowsPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
       { path: "settings", element: <SettingsPage /> }
