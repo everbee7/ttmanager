@@ -34,6 +34,25 @@ func (s *Store) UpdateSettings(values map[string]any) error {
 		"hideAlertsFromCapture": true, "activityTrackingEnabled": true, "activityIdleMinutes": true,
 	}
 	for key, value := range values {
+		if key == "windowTools" {
+			bytes, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			var tools WindowTools
+			if err := json.Unmarshal(bytes, &tools); err != nil {
+				return errors.New("invalid window tool settings")
+			}
+			normalized, err := normalizeWindowTools(tools)
+			if err != nil {
+				return err
+			}
+			encoded, _ := json.Marshal(normalized)
+			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES('windowTools',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(encoded)); err != nil {
+				return err
+			}
+			continue
+		}
 		if key == "intervalReminders" {
 			bytes, err := json.Marshal(value)
 			if err != nil {
@@ -351,6 +370,7 @@ func ImportJSONSnapshot(db *sql.DB, path string) error {
 		"defaultSnoozeMinutes": intString(snapshot.Settings.DefaultSnoozeMinutes),
 		"boardSteps":           boardStepsString(snapshot.Settings.BoardSteps),
 		"intervalReminders":    intervalRemindersString(snapshot.Settings.IntervalReminders),
+		"windowTools":          restoredWindowTools(snapshot.Settings.WindowTools),
 	} {
 		if value != "" {
 			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)`, key, value); err != nil {
