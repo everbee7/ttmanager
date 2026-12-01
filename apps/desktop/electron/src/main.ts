@@ -8,6 +8,7 @@ import { ActivityTracker } from "./worklog";
 import { BREAK_RESET_MS, IntervalReminderScheduler, type IntervalReminder, type PresenceSnapshot } from "./intervalReminders";
 import { CountdownTimer, type TimerState } from "./timer";
 import { DataTransfer, stripRendererPaths } from "./dataTransfer";
+import { WindowTools, type WindowToolsConfig } from "./windowTools";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -23,6 +24,7 @@ type NotificationSettings = {
   hideAlertsFromCapture?: boolean;
   activityTrackingEnabled?: boolean;
   activityIdleMinutes?: number;
+  windowTools?: WindowToolsConfig;
 };
 
 const PRESENCE_TICK_MS = 15_000;
@@ -54,6 +56,8 @@ const activityTracker = new ActivityTracker(
   async (session) => (await requestBackend({ type: "activity.record", payload: session })).ok,
   PRESENCE_TICK_MS
 );
+
+const windowTools = new WindowTools(requestBackend, () => appSettings.hideAlertsFromCapture !== false);
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -431,6 +435,7 @@ async function refreshSettings() {
   const previousHide = appSettings.hideAlertsFromCapture;
   appSettings = response.data;
   intervalReminders.setReminders(appSettings.intervalReminders ?? []);
+  windowTools.apply(appSettings.windowTools);
   if (previousHide !== appSettings.hideAlertsFromCapture) alerts.applyCaptureProtection();
   return true;
 }
@@ -520,18 +525,18 @@ async function applyStartupSetting() {
   }
 }
 
-let worklogSaved = false;
+let exitWorkDone = false;
 
-/** Save the open work session before the Go service goes away (at most ~1.5s). */
-async function saveWorklogBeforeExit() {
-  if (worklogSaved) return;
-  worklogSaved = true;
-  await Promise.race([activityTracker.shutdown(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+/** Save the open work session and restore changed windows before the Go service goes away (at most ~2s). */
+async function finishBeforeExit() {
+  if (exitWorkDone) return;
+  exitWorkDone = true;
+  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
 
 async function quitApp() {
   allowQuit = true;
-  await saveWorklogBeforeExit();
+  await finishBeforeExit();
   goProcess?.kill();
   app.quit();
 }
@@ -562,6 +567,8 @@ ipcMain.handle("reminders:restart", (_event, id: string) => {
   if (typeof id === "string") intervalReminders.acknowledge(id);
 });
 ipcMain.handle("worklog:status", () => activityTracker.status());
+ipcMain.handle("windowTools:state", () => ({ hotkeys: windowTools.hotkeyStates() }));
+ipcMain.handle("windowTools:pause", (_event, paused: boolean) => windowTools.setPaused(Boolean(paused)));
 ipcMain.handle("timer:get", () => countdownTimer.get());
 ipcMain.handle("timer:start", (_event, input: { durationMs: number; label?: string }) => countdownTimer.start(Number(input?.durationMs), String(input?.label ?? "")));
 ipcMain.handle("timer:pause", () => countdownTimer.pause());
@@ -569,12 +576,13 @@ ipcMain.handle("timer:resume", () => countdownTimer.resume());
 ipcMain.handle("timer:reset", () => countdownTimer.reset());
 ipcMain.handle("timer:add", (_event, ms: number) => countdownTimer.add(Number(ms) || 0));
 
+app.on("will-quit", () => windowTools.dispose());
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
   allowQuit = true;
-  if (worklogSaved) return;
+  if (exitWorkDone) return;
   event.preventDefault();
-  void saveWorklogBeforeExit().then(() => {
+  void finishBeforeExit().then(() => {
     goProcess?.kill();
     app.quit();
   });
@@ -598,7 +606,7 @@ powerMonitor.on("resume", () => {
   void pollReminders();
 });
 powerMonitor.on("shutdown", () => {
-  void saveWorklogBeforeExit();
+  void finishBeforeExit();
 });
 
 void app.whenReady().then(() => {
