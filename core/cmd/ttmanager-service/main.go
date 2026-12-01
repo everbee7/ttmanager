@@ -47,7 +47,7 @@ func main() {
 	}
 	_ = os.MkdirAll(dataDir, 0o755)
 	dbPath := filepath.Join(dataDir, "ttmanager.db")
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := store.Open(dbPath)
 	if err != nil {
 		slog.Error("open db", "error", err)
 		os.Exit(1)
@@ -369,7 +369,7 @@ func restoreData(svc appService, inputPath string) error {
 	if err := dst.Close(); err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", svc.dbPath)
+	db, err := store.Open(svc.dbPath)
 	if err != nil {
 		return err
 	}
