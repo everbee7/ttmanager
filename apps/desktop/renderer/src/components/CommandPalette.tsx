@@ -18,6 +18,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Open Work log", hint: "See logged working hours", run: () => navigate("/worklog") },
     { label: "Start a timer", hint: "Count down and get an alert", run: () => navigate("/timer") },
     { label: "Open Windows", hint: "Pin, opacity and capture hotkeys", run: () => navigate("/windows") },
+    { label: "Open Colors", hint: "Pick and convert colors", run: () => navigate("/colors") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }
   ], [navigate]);
   const visible = query ? new Fuse(commands, { keys: ["label", "hint"], threshold: 0.35 }).search(query).map((r) => r.item) : commands;

@@ -110,26 +110,47 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "opacityUp", "opacityDown", "copyText", "screenshot", "reset"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
+export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
+export type ColorFormat = (typeof COLOR_FORMATS)[number];
+
 export const WindowToolsSchema = z.object({
+  version: z.number().int().default(2),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
     pin: z.string().default(""),
+    clickThrough: z.string().default(""),
     opacityUp: z.string().default(""),
     opacityDown: z.string().default(""),
+    reset: z.string().default(""),
     copyText: z.string().default(""),
     screenshot: z.string().default(""),
-    reset: z.string().default("")
-  })
+    regionText: z.string().default(""),
+    regionShot: z.string().default(""),
+    pinShot: z.string().default(""),
+    colorPick: z.string().default(""),
+    clipHistory: z.string().default("")
+  }),
+  colorFormat: z.enum(COLOR_FORMATS).default("hex"),
+  hideFromCapture: z.boolean().default(true),
+  clipboardHistory: z.boolean().default(true)
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
+  version: 2,
   enabled: true,
   opacityStep: 10,
-  hotkeys: { pin: "Ctrl+Alt+T", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", reset: "Ctrl+Alt+0" }
+  hotkeys: {
+    pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
+    copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
+    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V"
+  },
+  colorFormat: "hex",
+  hideFromCapture: true,
+  clipboardHistory: true
 };
 
 export const IntervalReminderSchema = z.object({
@@ -225,6 +246,18 @@ export type IntervalReminder = z.infer<typeof IntervalReminderSchema>;
 export type WindowToolsSettings = z.infer<typeof WindowToolsSchema>;
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
 export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
+
+/** What a screen overlay is being used for. */
+export type OverlayMode = "text" | "shot" | "pin" | "color";
+/** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
+export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; pixels: Uint8Array };
+export type OverlayResult =
+  | { kind: "cancel" }
+  | { kind: "region"; x: number; y: number; width: number; height: number }
+  | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
+
+export type ClipEntry = { id: string; kind: "text" | "image"; text: string; preview: string; width: number; height: number; at: number };
+export type StickerInfo = { dataUrl: string; width: number; height: number };
 export type DataTransferResult =
   | { status: "saved"; path: string }
   | { status: "restored"; path: string; safetyBackupPath: string }

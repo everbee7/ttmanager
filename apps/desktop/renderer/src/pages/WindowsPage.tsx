@@ -1,19 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Blend, Camera, Pin, RotateCcw, Type, X } from "lucide-react";
+import { Blend, Camera, ClipboardList, Crop, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { captureHotkey, hotkeyParts, sameHotkey } from "@/lib/hotkeys";
-import { DesktopOnlyNotice, PageHeader, Panel, Switch } from "@/components/ui";
+import { DesktopOnlyNotice, PageHeader, Panel, Switch, SwitchRow } from "@/components/ui";
 
 const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   pin: { label: "Pin on top", icon: Pin },
+  clickThrough: { label: "Click-through", icon: MousePointerClick },
   opacityUp: { label: "More opaque", icon: Blend },
   opacityDown: { label: "More transparent", icon: Blend },
+  reset: { label: "Reset window", icon: RotateCcw },
   copyText: { label: "Copy text", icon: Type },
   screenshot: { label: "Copy screenshot", icon: Camera },
-  reset: { label: "Reset window", icon: RotateCcw }
+  regionText: { label: "Copy text from region", icon: ScanText },
+  regionShot: { label: "Screenshot region", icon: Crop },
+  pinShot: { label: "Pin region on screen", icon: StickyNote },
+  colorPick: { label: "Pick color", icon: Pipette },
+  clipHistory: { label: "Clipboard history", icon: ClipboardList }
 };
+const WINDOW_GROUP: WindowAction[] = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot"];
+const SCREEN_GROUP: WindowAction[] = ["regionText", "regionShot", "pinShot", "colorPick", "clipHistory"];
 const STEPS = [5, 10, 20, 25];
 
 export function WindowsPage() {
@@ -55,10 +63,28 @@ export function WindowsPage() {
   const setHotkey = (action: WindowAction, accelerator: string) => change({ ...tools, hotkeys: { ...tools.hotkeys, [action]: accelerator } });
   const isDefault = WINDOW_ACTIONS.every((action) => sameHotkey(tools.hotkeys[action], DEFAULT_WINDOW_TOOLS.hotkeys[action]));
 
+  const rows = (actions: WindowAction[]) => (
+    <div className={`divide-y divide-line ${tools.enabled ? "" : "opacity-50"}`}>
+      {actions.map((action) => (
+        <HotkeyRow
+          key={action}
+          action={action}
+          value={tools.hotkeys[action]}
+          state={state?.hotkeys[action]}
+          recording={recording === action}
+          usedBy={(accelerator) => WINDOW_ACTIONS.find((other) => other !== action && sameHotkey(tools.hotkeys[other], accelerator)) ?? null}
+          onRecord={(on) => setRecording(on ? action : null)}
+          onChange={(accelerator) => setHotkey(action, accelerator)}
+        />
+      ))}
+    </div>
+  );
+
   return (
     <div className="h-full overflow-auto p-5">
       <PageHeader title="Windows">
         {save.isError && <span className="text-[12px] text-urgent" title={save.error.message}>Not saved</span>}
+        {!isDefault && <button className="focus-ring rounded-[10px] border border-line px-3 py-1.5 text-[13px] text-muted hover:bg-surface hover:text-ink" onClick={() => change({ ...tools, hotkeys: DEFAULT_WINDOW_TOOLS.hotkeys })}>Reset all</button>}
         <label className="flex items-center gap-2 rounded-[10px] border border-line px-3 py-1.5 text-[13px]">
           Hotkeys
           <Switch label="Hotkeys" checked={tools.enabled} onChange={(enabled) => change({ ...tools, enabled })} />
@@ -67,25 +93,9 @@ export function WindowsPage() {
 
       {!desktop && <DesktopOnlyNotice />}
 
-      <div className="max-w-[560px]">
-        <Panel
-          title="Hotkeys"
-          actions={!isDefault && <button className="focus-ring rounded-[8px] px-2 py-1 text-[12px] text-muted hover:bg-surface hover:text-ink" onClick={() => change({ ...tools, hotkeys: DEFAULT_WINDOW_TOOLS.hotkeys })}>Reset all</button>}
-        >
-          <div className={`divide-y divide-line ${tools.enabled ? "" : "opacity-50"}`}>
-            {WINDOW_ACTIONS.map((action) => (
-              <HotkeyRow
-                key={action}
-                action={action}
-                value={tools.hotkeys[action]}
-                state={state?.hotkeys[action]}
-                recording={recording === action}
-                usedBy={(accelerator) => WINDOW_ACTIONS.find((other) => other !== action && sameHotkey(tools.hotkeys[other], accelerator)) ?? null}
-                onRecord={(on) => setRecording(on ? action : null)}
-                onChange={(accelerator) => setHotkey(action, accelerator)}
-              />
-            ))}
-          </div>
+      <div className="grid max-w-[1080px] grid-cols-2 items-start gap-4">
+        <Panel title="Focused window">
+          {rows(WINDOW_GROUP)}
           <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[13px]">
             <span>Opacity step</span>
             <div className="flex rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label="Opacity step">
@@ -98,6 +108,13 @@ export function WindowsPage() {
           </div>
         </Panel>
 
+        <Panel title="Screen">
+          {rows(SCREEN_GROUP)}
+          <div className="mt-3 border-t border-line pt-2">
+            <SwitchRow label="Hide tool windows from screen capture" checked={tools.hideFromCapture} onChange={(hideFromCapture) => change({ ...tools, hideFromCapture })} />
+            <SwitchRow label="Keep clipboard history" checked={tools.clipboardHistory} onChange={(clipboardHistory) => change({ ...tools, clipboardHistory })} />
+          </div>
+        </Panel>
       </div>
     </div>
   );
