@@ -1,19 +1,28 @@
-import { BrowserWindow, clipboard, globalShortcut, nativeImage, screen } from "electron";
+import { BrowserWindow, clipboard, globalShortcut, nativeImage, screen, type Rectangle } from "electron";
+import { formatColor, toHex, type ColorFormat, type Rgb } from "./color";
+import type { ScreenOverlay } from "./screenOverlay";
+import type { Stickers } from "./stickers";
+import type { ClipboardHistory } from "./clipboardHistory";
+import type { ColorHistory } from "./colorHistory";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "opacityUp", "opacityDown", "copyText", "screenshot", "reset"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
-export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string> };
+export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
-type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; x: number; y: number; width: number; height: number };
+type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; clickThrough: boolean; x: number; y: number; width: number; height: number };
 
-type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy";
+type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color";
+type OsdOptions = { target?: TargetWindow; area?: Rectangle; percent?: number; durationMs?: number; color?: string };
 
 /**
- * Global shortcuts that act on whichever window has focus: keep it on top,
- * change its opacity, copy its text or a screenshot, or reset it.
+ * Global shortcuts. Window tools act on whichever window has focus: keep it on
+ * top, make it click-through, change its opacity, copy its text or a screenshot,
+ * or reset it. Screen tools work anywhere: read or capture a dragged region,
+ * pin it on screen, pick a colour, or open the clipboard history.
  * The Go service does the Win32 work; this class owns the hotkeys and feedback.
  */
 export class WindowTools {
@@ -24,14 +33,34 @@ export class WindowTools {
   private busy = false;
   private osd: Osd;
 
-  constructor(private backend: Backend, hideFromCapture: () => boolean) {
-    this.osd = new Osd(hideFromCapture);
+  constructor(private backend: Backend, private tools: ToolDeps) {
+    this.osd = new Osd(() => this.hideFromCapture());
+  }
+
+  hideFromCapture() {
+    return this.config?.hideFromCapture !== false;
+  }
+
+  /** Nothing is recorded until the saved settings are known. */
+  clipboardHistoryEnabled() {
+    return Boolean(this.config?.enabled && this.config.clipboardHistory !== false);
+  }
+
+  /** Starts the screen colour picker; also used by the Colors page. */
+  pickColor() {
+    return this.run("colorPick");
   }
 
   apply(config: WindowToolsConfig | undefined) {
     if (!config) return;
     if (this.config && JSON.stringify(this.config) === JSON.stringify(config)) return;
+    const previous = this.config;
     this.config = config;
+    if (previous?.hideFromCapture !== config.hideFromCapture) {
+      this.tools.stickers.applyCaptureProtection();
+      this.tools.clips.applyCaptureProtection();
+    }
+    this.tools.clips.refresh();
     this.register();
   }
 
@@ -90,10 +119,14 @@ export class WindowTools {
   }
 
   private async run(action: WindowAction) {
+    // Any hotkey while the screen is frozen for a pick just cancels the pick.
+    if (this.tools.overlay.isActive()) return this.tools.overlay.cancel();
     if (this.busy) return;
     this.busy = true;
     try {
       await this.perform(action);
+    } catch (error) {
+      this.osd.show("error", error instanceof Error ? error.message : "Something went wrong");
     } finally {
       this.busy = false;
     }
@@ -105,36 +138,79 @@ export class WindowTools {
       case "pin": {
         const result = await this.backend<TargetWindow>({ type: "window.togglePin" });
         if (!result.ok) return this.osd.show("error", result.error.message);
-        return this.osd.show(result.data.pinned ? "pin" : "unpin", result.data.pinned ? "Pinned on top" : "Unpinned", result.data);
+        return this.osd.show(result.data.pinned ? "pin" : "unpin", result.data.pinned ? "Pinned on top" : "Unpinned", { target: result.data });
+      }
+      case "clickThrough": {
+        const result = await this.backend<TargetWindow>({ type: "window.toggleClickThrough" });
+        if (!result.ok) return this.osd.show("error", result.error.message);
+        return this.osd.show(result.data.clickThrough ? "ghost" : "solid", result.data.clickThrough ? "Click-through on" : "Click-through off", { target: result.data });
+      }
+      case "regionText": {
+        const pick = await this.tools.overlay.pick("text");
+        if (!pick) return;
+        this.osd.show("busy", "Reading text...", { area: pick.bounds, durationMs: 45_000 });
+        // Windows OCR misses small text, so small selections are enlarged first.
+        const size = pick.image.getSize();
+        const factor = Math.min(size.height < 120 ? 3 : size.height < 400 ? 2 : 1, Math.floor(6000 / size.width) || 1);
+        const image = factor > 1 ? pick.image.resize({ width: size.width * factor, quality: "best" }) : pick.image;
+        const result = await this.backend<{ text: string }>({ type: "window.ocr", payload: { png: image.toPNG().toString("base64") } }, 40_000);
+        if (!result.ok) return this.osd.show("error", result.error.message, { area: pick.bounds });
+        clipboard.writeText(result.data.text);
+        return this.osd.show("text", `Text copied · ${result.data.text.length.toLocaleString()} chars`, { area: pick.bounds });
+      }
+      case "regionShot": {
+        const pick = await this.tools.overlay.pick("shot");
+        if (!pick) return;
+        clipboard.writeImage(pick.image);
+        const size = pick.image.getSize();
+        return this.osd.show("image", `Screenshot copied · ${size.width}×${size.height}`, { area: pick.bounds });
+      }
+      case "pinShot": {
+        const pick = await this.tools.overlay.pick("pin");
+        if (pick) this.tools.stickers.create(pick.image, pick.bounds);
+        return;
+      }
+      case "colorPick": {
+        await this.tools.overlay.pick("color", (rgb: Rgb) => {
+          const text = formatColor(rgb, this.config?.colorFormat ?? "hex");
+          clipboard.writeText(text);
+          this.tools.colors.add(toHex(rgb));
+          this.osd.show("color", `${text} copied`, { color: toHex(rgb), durationMs: 1600 });
+        });
+        return;
+      }
+      case "clipHistory": {
+        if (!this.clipboardHistoryEnabled()) return this.osd.show("error", "Clipboard history is off");
+        return this.tools.clips.toggle();
       }
       case "opacityUp":
       case "opacityDown": {
         const delta = action === "opacityUp" ? step : -step;
         const result = await this.backend<TargetWindow>({ type: "window.adjustOpacity", payload: { delta } });
         if (!result.ok) return this.osd.show("error", result.error.message);
-        return this.osd.show("opacity", `Opacity ${result.data.opacity}%`, result.data, result.data.opacity);
+        return this.osd.show("opacity", `Opacity ${result.data.opacity}%`, { target: result.data, percent: result.data.opacity });
       }
       case "reset": {
         const result = await this.backend<TargetWindow>({ type: "window.reset" });
         if (!result.ok) return this.osd.show("error", result.error.message);
-        return this.osd.show("reset", "Window reset", result.data);
+        return this.osd.show("reset", "Window reset", { target: result.data });
       }
       case "screenshot": {
         const result = await this.backend<{ window: TargetWindow; png: string; width: number; height: number }>({ type: "window.screenshot" }, 20_000);
         if (!result.ok) return this.osd.show("error", result.error.message);
         clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(result.data.png, "base64")));
-        return this.osd.show("image", `Screenshot copied · ${result.data.width}×${result.data.height}`, result.data.window);
+        return this.osd.show("image", `Screenshot copied · ${result.data.width}×${result.data.height}`, { target: result.data.window });
       }
       case "copyText": {
         // Remember the target before showing anything, then report progress.
         const target = await this.backend<TargetWindow>({ type: "window.info" });
         if (!target.ok) return this.osd.show("error", target.error.message);
-        this.osd.show("busy", "Reading text...", target.data, undefined, 30_000);
+        this.osd.show("busy", "Reading text...", { target: target.data, durationMs: 30_000 });
         const result = await this.backend<{ text: string; source: "ui" | "ocr" }>({ type: "window.copyText", payload: { handle: target.data.handle } }, 50_000);
-        if (!result.ok) return this.osd.show("error", result.error.message, target.data);
+        if (!result.ok) return this.osd.show("error", result.error.message, { target: target.data });
         clipboard.writeText(result.data.text);
         const count = result.data.text.length.toLocaleString();
-        return this.osd.show("text", `Text copied · ${count} chars${result.data.source === "ocr" ? " (OCR)" : ""}`, target.data);
+        return this.osd.show("text", `Text copied · ${count} chars${result.data.source === "ocr" ? " (OCR)" : ""}`, { target: target.data });
       }
     }
   }
@@ -148,16 +224,18 @@ class Osd {
 
   constructor(private hideFromCapture: () => boolean) {}
 
-  async show(icon: Icon, message: string, target?: TargetWindow, percent?: number, durationMs = 1400) {
+  async show(icon: Icon, message: string, options: OsdOptions = {}) {
+    const { target, area: over, percent, durationMs = 1400 } = options;
+    const color = options.color && /^#[0-9A-F]{6}$/i.test(options.color) ? options.color : null;
     const win = this.ensure();
     await this.ready;
     if (win.isDestroyed()) return;
     const width = 320;
     const height = 64;
-    const area = this.placement(target, width, height);
+    const area = this.placement(target, over, width, height);
     win.setBounds({ x: area.x, y: area.y, width, height });
     win.setContentProtection(this.hideFromCapture());
-    await win.webContents.executeJavaScript(`render(${JSON.stringify(icon)}, ${JSON.stringify(message)}, ${percent ?? "null"})`).catch(() => undefined);
+    await win.webContents.executeJavaScript(`render(${JSON.stringify(icon)}, ${JSON.stringify(message)}, ${percent ?? "null"}, ${JSON.stringify(color)})`).catch(() => undefined);
     if (!win.isVisible()) win.showInactive();
     win.setAlwaysOnTop(true, "screen-saver");
     if (this.hideTimer) clearTimeout(this.hideTimer);
@@ -172,13 +250,13 @@ class Osd {
     this.win = null;
   }
 
-  private placement(target: TargetWindow | undefined, width: number, height: number) {
-    if (target && target.width > 0) {
+  private placement(target: TargetWindow | undefined, over: Rectangle | undefined, width: number, height: number) {
+    if (over || (target && target.width > 0)) {
       // Window rectangles come from the service in physical pixels.
-      const rect = screen.screenToDipRect(null, { x: target.x, y: target.y, width: target.width, height: target.height });
+      const rect = over ?? screen.screenToDipRect(null, { x: target!.x, y: target!.y, width: target!.width, height: target!.height });
       const display = screen.getDisplayMatching(rect).workArea;
       const x = Math.round(rect.x + rect.width / 2 - width / 2);
-      const y = Math.round(rect.y + 28);
+      const y = Math.round(rect.y + (over ? Math.min(28, Math.max(0, rect.height / 2 - height / 2)) : 28));
       return {
         x: Math.min(Math.max(x, display.x + 8), display.x + display.width - width - 8),
         y: Math.min(Math.max(y, display.y + 8), display.y + display.height - height - 8)
@@ -220,7 +298,10 @@ const ICONS: Record<Icon, string> = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   error: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
-  busy: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>'
+  busy: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
+  ghost: '<path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/>',
+  solid: '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>',
+  color: ''
 };
 
 const OSD_HTML = `<!doctype html><html><head><meta charset="utf-8">
@@ -237,16 +318,19 @@ const OSD_HTML = `<!doctype html><html><head><meta charset="utf-8">
   .text { overflow: hidden; text-overflow: ellipsis; }
   .bar { width: 56px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; flex: none; }
   .bar i { display: block; height: 100%; background: #ff9a1f; border-radius: 3px; }
+  .swatch { width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1px solid rgba(255,255,255,.35); }
   @keyframes pop { from { opacity: 0; transform: translate(-50%, -40%); } }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style></head><body><div id="pill" class="pill"></div>
 <script>
   const ICONS = ${JSON.stringify(ICONS)};
-  function render(icon, message, percent) {
+  function render(icon, message, percent, color) {
     const pill = document.getElementById("pill");
     pill.className = "pill " + icon;
     const bar = typeof percent === "number" ? '<span class="bar"><i style="width:' + percent + '%"></i></span>' : "";
-    pill.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[icon] + '</svg><span class="text"></span>' + bar;
+    const mark = color ? '<span class="swatch"></span>' : '<svg viewBox="0 0 24 24">' + ICONS[icon] + '</svg>';
+    pill.innerHTML = mark + '<span class="text"></span>' + bar;
+    if (color) pill.querySelector(".swatch").style.background = color;
     pill.querySelector(".text").textContent = message;
     pill.style.animation = "none"; void pill.offsetWidth; pill.style.animation = "";
   }

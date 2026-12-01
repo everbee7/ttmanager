@@ -35,6 +35,12 @@ type CreatePeriodInput = unknown;
 
 const invoke = <T>(request: ApiRequest): Promise<ApiResponse<T>> => ipcRenderer.invoke("api:request", request);
 
+function subscribe<T>(channel: string, handler: (value: T) => void) {
+  const listener = (_event: Electron.IpcRendererEvent, value: T) => handler(value);
+  ipcRenderer.on(channel, listener);
+  return () => { ipcRenderer.removeListener(channel, listener); };
+}
+
 contextBridge.exposeInMainWorld("tt", {
   snapshot: () => invoke<Snapshot>({ type: "snapshot" }),
   createTask: (payload: CreateTaskInput) => invoke({ type: "task.create", payload }),
@@ -77,6 +83,39 @@ contextBridge.exposeInMainWorld("tt", {
   windowTools: {
     state: () => ipcRenderer.invoke("windowTools:state"),
     pause: (paused: boolean) => ipcRenderer.invoke("windowTools:pause", paused)
+  },
+  colors: {
+    list: () => ipcRenderer.invoke("colors:list"),
+    add: (color: string) => ipcRenderer.invoke("colors:add", color),
+    remove: (color: string) => ipcRenderer.invoke("colors:remove", color),
+    clear: () => ipcRenderer.invoke("colors:clear"),
+    pick: () => ipcRenderer.invoke("colors:pick"),
+    onChange: (handler: (colors: string[]) => void) => subscribe("colors:changed", handler)
+  },
+  // The bridges below are for the app's own tool windows; the main process ignores them from anywhere else.
+  overlay: {
+    ready: () => ipcRenderer.invoke("overlay:ready"),
+    shown: (session: number) => ipcRenderer.send("overlay:shown", session),
+    result: (session: number, result: unknown) => ipcRenderer.send("overlay:result", session, result),
+    onFrame: (handler: (frame: unknown) => void) => subscribe("overlay:frame", handler),
+    onClear: (handler: () => void) => subscribe("overlay:clear", handler)
+  },
+  sticker: {
+    get: () => ipcRenderer.invoke("sticker:get"),
+    drag: (phase: "start" | "move" | "end") => ipcRenderer.send("sticker:drag", phase),
+    zoom: (steps: number) => ipcRenderer.send("sticker:zoom", steps),
+    opacity: (steps: number) => ipcRenderer.send("sticker:opacity", steps),
+    menu: () => ipcRenderer.send("sticker:menu"),
+    close: () => ipcRenderer.send("sticker:close")
+  },
+  clips: {
+    list: () => ipcRenderer.invoke("clips:list"),
+    choose: (id: string) => ipcRenderer.invoke("clips:choose", id),
+    remove: (id: string) => ipcRenderer.send("clips:remove", id),
+    clear: () => ipcRenderer.send("clips:clear"),
+    close: () => ipcRenderer.send("clips:close"),
+    onOpen: (handler: () => void) => subscribe("clips:open", handler),
+    onChange: (handler: () => void) => subscribe("clips:changed", handler)
   },
   timer: {
     get: () => ipcRenderer.invoke("timer:get"),

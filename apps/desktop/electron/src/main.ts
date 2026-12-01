@@ -9,6 +9,10 @@ import { BREAK_RESET_MS, IntervalReminderScheduler, type IntervalReminder, type 
 import { CountdownTimer, type TimerState } from "./timer";
 import { DataTransfer, stripRendererPaths } from "./dataTransfer";
 import { WindowTools, type WindowToolsConfig } from "./windowTools";
+import { ScreenOverlay } from "./screenOverlay";
+import { Stickers } from "./stickers";
+import { ClipboardHistory } from "./clipboardHistory";
+import { ColorHistory } from "./colorHistory";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -57,7 +61,19 @@ const activityTracker = new ActivityTracker(
   PRESENCE_TICK_MS
 );
 
-const windowTools = new WindowTools(requestBackend, () => appSettings.hideAlertsFromCapture !== false);
+const screenOverlay = new ScreenOverlay(createToolWindow);
+const stickers = new Stickers(createToolWindow, () => windowTools.hideFromCapture());
+const clipHistory = new ClipboardHistory(requestBackend, createToolWindow, {
+  enabled: () => windowTools.clipboardHistoryEnabled(),
+  hideFromCapture: () => windowTools.hideFromCapture()
+});
+const colorHistory = new ColorHistory(() => app.getPath("userData"), (colors) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("colors:changed", colors);
+});
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory });
+
+// For driving the tools from a debugger during development; nothing in the app reads it.
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -157,6 +173,28 @@ function createWindow(show = true) {
   if (devUrl) void mainWindow.loadURL(devUrl);
   else void mainWindow.loadFile(path.join(app.getAppPath(), "apps/desktop/renderer/dist/index.html"));
   updateStateIcons();
+}
+
+/** Loads one of the app's own pages (a route of the renderer) into a window. */
+function loadRoute(win: BrowserWindow, route: string) {
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) return win.loadURL(`${devUrl}#${route}`);
+  return win.loadFile(path.join(app.getAppPath(), "apps/desktop/renderer/dist/index.html"), { hash: route });
+}
+
+/** Small tool windows (screen overlay, pinned screenshots, clipboard list) share the app's pages and bridge. */
+function createToolWindow(options: Electron.BrowserWindowConstructorOptions, route: string) {
+  const win = new BrowserWindow({
+    ...options,
+    icon: appIconPath(),
+    webPreferences: { ...options.webPreferences, preload: path.join(__dirname, "preload.cjs"), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true }
+  });
+  win.setMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.on("render-process-gone", (_event, details) => logMessage(`tool-window-gone ${route} ${JSON.stringify(details)}`));
+  void loadRoute(win, route).catch((error) => logMessage(`tool-window-load ${route} ${String(error)}`));
+  return win;
 }
 
 function createTray() {
@@ -569,6 +607,12 @@ ipcMain.handle("reminders:restart", (_event, id: string) => {
 ipcMain.handle("worklog:status", () => activityTracker.status());
 ipcMain.handle("windowTools:state", () => ({ hotkeys: windowTools.hotkeyStates() }));
 ipcMain.handle("windowTools:pause", (_event, paused: boolean) => windowTools.setPaused(Boolean(paused)));
+const fromMainWindow = (event: Electron.IpcMainInvokeEvent) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender.id === mainWindow.webContents.id);
+ipcMain.handle("colors:list", () => colorHistory.list());
+ipcMain.handle("colors:add", (event, color: string) => { if (fromMainWindow(event)) colorHistory.add(String(color)); });
+ipcMain.handle("colors:remove", (event, color: string) => { if (fromMainWindow(event)) colorHistory.remove(String(color)); });
+ipcMain.handle("colors:clear", (event) => { if (fromMainWindow(event)) colorHistory.clear(); });
+ipcMain.handle("colors:pick", (event) => { if (fromMainWindow(event)) void windowTools.pickColor(); });
 ipcMain.handle("timer:get", () => countdownTimer.get());
 ipcMain.handle("timer:start", (_event, input: { durationMs: number; label?: string }) => countdownTimer.start(Number(input?.durationMs), String(input?.label ?? "")));
 ipcMain.handle("timer:pause", () => countdownTimer.pause());
@@ -576,7 +620,12 @@ ipcMain.handle("timer:resume", () => countdownTimer.resume());
 ipcMain.handle("timer:reset", () => countdownTimer.reset());
 ipcMain.handle("timer:add", (_event, ms: number) => countdownTimer.add(Number(ms) || 0));
 
-app.on("will-quit", () => windowTools.dispose());
+app.on("will-quit", () => {
+  windowTools.dispose();
+  screenOverlay.dispose();
+  stickers.closeAll();
+  clipHistory.dispose();
+});
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
   allowQuit = true;
@@ -616,6 +665,7 @@ void app.whenReady().then(() => {
   createWindow(!process.argv.includes("--hidden"));
   startScheduler();
   startPresenceLoop();
+  clipHistory.start();
   void applyStartupSetting();
   traceStartup("startup complete");
 });
