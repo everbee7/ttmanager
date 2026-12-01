@@ -256,7 +256,7 @@ function startGoService() {
   });
 }
 
-function requestBackend<T>(request: ApiRequest): Promise<ApiResponse<T>> {
+function requestBackend<T>(request: ApiRequest, timeoutMs = 5000): Promise<ApiResponse<T>> {
   return new Promise((resolve) => {
     const body = JSON.stringify(request);
     const req = http.request(`${apiBaseUrl}/rpc`, {
@@ -266,12 +266,20 @@ function requestBackend<T>(request: ApiRequest): Promise<ApiResponse<T>> {
         "content-length": Buffer.byteLength(body),
         "x-session-token": sessionToken
       },
-      timeout: 5000
+      timeout: timeoutMs
     }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-      res.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      res.on("end", () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        } catch {
+          resolve({ ok: false, error: { code: "BAD_RESPONSE", message: "The local service sent an invalid response." } });
+        }
+      });
     });
+    // The timeout option only emits an event; abort the request ourselves.
+    req.on("timeout", () => req.destroy(new Error("The local service took too long to respond.")));
     req.on("error", (error) => resolve({ ok: false, error: { code: "SERVICE_UNAVAILABLE", message: error.message } }));
     req.write(body);
     req.end();
@@ -420,11 +428,23 @@ function formatDuration(ms: number) {
 
 async function refreshSettings() {
   const response = await requestBackend<NotificationSettings>({ type: "settings.get" });
-  if (!response.ok) return;
+  if (!response.ok) return false;
   const previousHide = appSettings.hideAlertsFromCapture;
   appSettings = response.data;
   intervalReminders.setReminders(appSettings.intervalReminders ?? []);
   if (previousHide !== appSettings.hideAlertsFromCapture) alerts.applyCaptureProtection();
+  return true;
+}
+
+/** The Go service takes a few seconds to start; keep trying so reminders and hotkeys are live as soon as it is. */
+async function loadInitialSettings() {
+  for (let attempt = 0; attempt < 60 && !allowQuit; attempt++) {
+    if (await refreshSettings()) {
+      presenceTick();
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
 }
 
 function presenceSnapshot(): PresenceSnapshot {
@@ -446,7 +466,7 @@ function presenceTick() {
 function startPresenceLoop() {
   if (presenceTimer) return;
   presenceTimer = setInterval(presenceTick, PRESENCE_TICK_MS);
-  setTimeout(() => void refreshSettings().then(presenceTick), 2_000);
+  setTimeout(() => void loadInitialSettings(), 1_000);
 }
 
 function shouldPollNotifications(settings?: NotificationSettings) {
