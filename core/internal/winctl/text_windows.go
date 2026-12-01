@@ -58,30 +58,39 @@ func ReadText(hwnd uintptr) (TextResult, error) {
 		}
 		return TextResult{}, err
 	}
-	file, err := os.CreateTemp("", "ttmanager-ocr-*.png")
+	text, err = OcrImage(image)
 	if err != nil {
 		return TextResult{}, err
+	}
+	return TextResult{Text: text, Source: "ocr"}, nil
+}
+
+// OcrImage recognizes the text in a PNG with the built-in Windows OCR engine.
+func OcrImage(image []byte) (string, error) {
+	file, err := os.CreateTemp("", "ttmanager-ocr-*.png")
+	if err != nil {
+		return "", err
 	}
 	path := file.Name()
 	defer os.Remove(path)
 	if _, err := file.Write(image); err != nil {
 		file.Close()
-		return TextResult{}, err
+		return "", err
 	}
 	file.Close()
 	quoted := strings.ReplaceAll(filepath.Clean(path), "'", "''")
-	text, err = runPowerShell(fmt.Sprintf("$ImagePath = '%s'\n%s", quoted, ocrScript), 30*time.Second)
+	text, err := runPowerShell(fmt.Sprintf("$ImagePath = '%s'\n%s", quoted, ocrScript), 30*time.Second)
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 3 {
-		return TextResult{}, errors.New("no text found, and Windows OCR has no language installed")
+		return "", errors.New("Windows OCR has no language installed")
 	}
 	if err != nil {
-		return TextResult{}, fmt.Errorf("couldn't read text: %w", err)
+		return "", fmt.Errorf("couldn't read text: %w", err)
 	}
 	if strings.TrimSpace(text) == "" {
-		return TextResult{}, errors.New("no text found in this window")
+		return "", errors.New("no text found")
 	}
-	return TextResult{Text: normalizeText(text), Source: "ocr"}, nil
+	return normalizeText(text), nil
 }
 
 // lazyTreeThreshold: less text than this from a browser-type window usually
