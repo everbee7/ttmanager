@@ -4,6 +4,7 @@ node_modules/
 # Build outputs and generated installers
 dist/
 dist-installer/
+release/
 apps/desktop/renderer/dist/
 apps/desktop/electron/dist/
 apps/desktop/electron/bin/
@@ -41,6 +42,7 @@ backups/
 .DS_Store
 Thumbs.db
 .vscode/
+.claude/
 .idea/
 
 # Test/cache artifacts

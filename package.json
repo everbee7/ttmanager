@@ -102,6 +102,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true
-    }
+    },
+    "afterSign": "scripts/clean-rcedit-temp.cjs"
   }
 }
