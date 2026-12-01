@@ -199,6 +199,11 @@ export type RecurrenceRule = z.infer<typeof RecurrenceRuleSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 export type BoardStep = z.infer<typeof BoardStepSchema>;
 export type IntervalReminder = z.infer<typeof IntervalReminderSchema>;
+export type DataTransferResult =
+  | { status: "saved"; path: string }
+  | { status: "restored"; path: string; safetyBackupPath: string }
+  | { status: "canceled" }
+  | { status: "error"; message: string };
 export type ActivitySession = z.infer<typeof ActivitySessionSchema>;
 
 export type ReminderRuntimeState = "counting" | "paused" | "snoozed" | "alert" | "off-hours" | "disabled" | "muted";

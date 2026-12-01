@@ -259,22 +259,31 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 			writeOK(w, map[string]bool{"updated": true}, s.UpdateSettings(input))
 		}
 	case "data.export":
+		// "path" is the file the user picked in the desktop save dialog. Without
+		// one (browser dev mode) a timestamped file goes to the data folder.
 		var input struct {
 			Format string `json:"format"`
+			Path   string `json:"path"`
 		}
 		if decode(w, req.Payload, &input) {
-			path, err := s.ExportData(input.Format, filepath.Join(svc.dataDir, "exports"))
+			path, err := s.ExportData(input.Format, input.Path, filepath.Join(svc.dataDir, "exports"))
 			writeOK(w, map[string]string{"path": path}, err)
 		}
 	case "data.backup":
-		path, err := s.BackupDatabase(svc.dbPath, filepath.Join(svc.dataDir, "backups"))
-		writeOK(w, map[string]string{"path": path}, err)
+		var input struct {
+			Path string `json:"path"`
+		}
+		if decode(w, req.Payload, &input) {
+			path, err := s.BackupDatabase(input.Path, filepath.Join(svc.dataDir, "backups"))
+			writeOK(w, map[string]string{"path": path}, err)
+		}
 	case "data.restore":
 		var input struct {
 			Path string `json:"path"`
 		}
 		if decode(w, req.Payload, &input) {
-			writeOK(w, map[string]bool{"restored": true}, restoreData(svc, input.Path))
+			safetyBackup, err := restoreData(svc, input.Path)
+			writeOK(w, map[string]any{"restored": true, "safetyBackupPath": safetyBackup}, err)
 		}
 	case "data.clear":
 		writeOK(w, map[string]bool{"cleared": true}, s.ClearData())
@@ -339,13 +348,20 @@ func mirrorAfterRPC(svc appService, requestType string) {
 	}
 }
 
-func restoreData(svc appService, inputPath string) error {
+// restoreData replaces the current data with a backup. A safety backup of the
+// current data is written to the data folder first; its path is returned.
+func restoreData(svc appService, inputPath string) (string, error) {
 	if err := store.ValidateRestorePath(inputPath); err != nil {
-		return err
+		return "", err
 	}
-	if _, err := (*svc.store).BackupDatabase(svc.dbPath, filepath.Join(svc.dataDir, "backups")); err != nil {
-		return err
+	safetyBackup, err := (*svc.store).BackupDatabase("", filepath.Join(svc.dataDir, "backups"))
+	if err != nil {
+		return "", err
 	}
+	return safetyBackup, restoreFrom(svc, inputPath)
+}
+
+func restoreFrom(svc appService, inputPath string) error {
 	ext := filepath.Ext(inputPath)
 	if ext == ".json" {
 		return store.ImportJSONSnapshot(*svc.db, inputPath)

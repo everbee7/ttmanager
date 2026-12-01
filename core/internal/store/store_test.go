@@ -712,7 +712,7 @@ func TestClearDataIgnoresMissingOptionalHistoryTables(t *testing.T) {
 func TestExportAndBackupValidation(t *testing.T) {
 	s := testStore(t)
 	dir := t.TempDir()
-	path, err := s.ExportData("json", dir)
+	path, err := s.ExportData("json", "", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
