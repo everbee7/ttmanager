@@ -116,7 +116,6 @@ export function TimelinePage() {
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h1 className="text-[26px] font-semibold">Timeline</h1>
-          <p className="text-[13px] text-muted">Drag, resize, duplicate, and link tasks to focused time blocks.</p>
         </div>
         <div className="flex items-center gap-2">
           <ToolbarIcon onClick={() => setSelectedDay((day) => addDays(day, -1))}><ChevronLeft size={16} /></ToolbarIcon>
@@ -141,7 +140,6 @@ export function TimelinePage() {
             {periods.length === 0 && (
               <div className="absolute left-4 right-6 top-8 z-10 rounded-[12px] border border-dashed border-line bg-surface/80 p-5 text-[13px] text-muted">
                 <div className="text-[15px] font-semibold text-ink">No time periods on this day</div>
-                <div className="mt-1">Use Add period, switch back to Today, or check the selected date.</div>
               </div>
             )}
             {periods.map((p) => <PeriodBlock key={p.id} period={p} layout={periodLayouts[p.id] ?? { lane: 0, lanes: 1 }} periods={periods} selected={selectedPeriod?.id === p.id} selectedDay={selectedDay} timezone={displayTimezone} onSelect={() => setSelected(p)} onEdit={() => { setEditing(hydrateSeriesPeriod(p, allPeriods)); setEditorOpen(true); }} onDuplicate={() => save.mutate({ title: `${p.title} copy`, description: p.description, startAtUtc: p.startAtUtc, endAtUtc: p.endAtUtc, sourceTimezone: p.sourceTimezone, category: p.category, color: p.color, notes: p.notes, recurrenceRule: p.recurrenceRule })} onDelete={() => setPendingDelete(hydrateSeriesPeriod(p, allPeriods))} onMove={(payload) => {
@@ -315,7 +313,7 @@ function PeriodDetail({ period, allPeriods, tasks, timezone, onUnlinkTask, onEdi
   return (
     <aside className="scroll-smooth-ui h-full min-h-0 overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">
       <h2 className="text-[16px] font-semibold">Period details</h2>
-      {!period ? <p className="mt-2 text-[13px] text-muted">Select a time period to preview details. Use Edit when you want to change it.</p> : (
+      {!period ? <p className="mt-2 text-[13px] text-muted">No period selected</p> : (
         <div className="mt-4">
           <div className="rounded-[12px] border border-line bg-surface p-4" style={{ borderLeft: `4px solid ${period.color}` }}>
             <div className="mb-2 flex items-center gap-2">

@@ -144,7 +144,6 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
                 <Field label="Occurrences"><input className="input" type="number" min={1} value={draft.repeatCount} onChange={(e) => setDraft({ ...draft, repeatCount: e.target.value ? Number(e.target.value) : "" })} /></Field>
               </div>
             )}
-            {period?.recurrenceRule && <div className="rounded-[10px] border border-line bg-surface px-3 py-2 text-[12px] leading-5 text-muted">This is a repeating timeline. When you save, choose whether the change applies to this timeline, this and following timelines, or all timelines.</div>}
             {error && <div className="rounded-[10px] border border-urgent/30 bg-urgent/10 px-3 py-2 text-[13px] text-urgent">{error}</div>}
           </div>
           <div className="flex items-center justify-between border-t border-line px-5 py-4">
@@ -160,7 +159,6 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
           {deleteChoiceOpen && period && onDelete && (
             <div className="border-t border-line bg-surface px-5 py-4">
               <div className="text-[13px] font-semibold">Delete repeating period</div>
-              <p className="mt-1 text-[12px] leading-5 text-muted">Choose whether to remove only this selected date, this and future dates, or the entire repeated series.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="rounded-[10px] border border-line px-3 py-2 text-[13px] hover:bg-panel" onClick={() => onDelete(period.id, "this")}>This timeline</button>
                 <button className="rounded-[10px] border border-line px-3 py-2 text-[13px] hover:bg-panel" onClick={() => onDelete(period.id, "following")}>This and following</button>
@@ -172,7 +170,6 @@ export function PeriodEditor({ open, period, defaultTimezone, onOpenChange, onSa
           {saveChoiceOpen && period?.recurrenceRule && (
             <div className="border-t border-line bg-surface px-5 py-4">
               <div className="text-[13px] font-semibold">Save repeating period</div>
-              <p className="mt-1 text-[12px] leading-5 text-muted">Choose how this change should apply to the recurring series.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="rounded-[10px] border border-line px-3 py-2 text-[13px] hover:bg-panel" onClick={() => saveWithScope("this")}>This timeline</button>
                 <button className="rounded-[10px] border border-line px-3 py-2 text-[13px] hover:bg-panel" onClick={() => saveWithScope("following")}>This and following</button>
