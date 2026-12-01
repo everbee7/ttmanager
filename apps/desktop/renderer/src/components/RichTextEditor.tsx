@@ -13,9 +13,13 @@ type Props = {
   placeholder?: string;
   /** Changing this resets the editor to `value` (e.g. a different task was opened). */
   resetKey?: string | number;
+  /** Accessible name of the text box. */
+  label?: string;
+  /** A shorter box, for forms with several editors. */
+  compact?: boolean;
 };
 
-export function RichTextEditor({ value, onChange, placeholder, resetKey }: Props) {
+export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact }: Props) {
   // Only reload content when the task changes, not on every keystroke.
   const initial = useMemo(() => contentToHtml(value), [resetKey]);
   const editor = useEditor({
@@ -29,7 +33,7 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey }: Props
       Placeholder.configure({ placeholder: placeholder ?? "Write something..." })
     ],
     content: initial,
-    editorProps: { attributes: { class: "rich-text rich-text-editor focus:outline-none", "aria-label": "Task content", role: "textbox", "aria-multiline": "true" } },
+    editorProps: { attributes: { class: "rich-text rich-text-editor focus:outline-none", "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" } },
     onUpdate: ({ editor: current }) => onChange(current.getHTML()),
     immediatelyRender: true
   });
@@ -41,7 +45,7 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey }: Props
   return (
     <div className="overflow-hidden rounded-[10px] border border-line bg-surface focus-within:border-accent focus-within:shadow-[0_0_0_2px_hsl(var(--accent)/0.28)]">
       {editor && <Toolbar editor={editor} />}
-      <EditorContent editor={editor} className="scroll-smooth-ui max-h-[320px] min-h-[120px] overflow-auto px-3 py-2 text-[13px] font-normal text-ink" />
+      <EditorContent editor={editor} className={`scroll-smooth-ui overflow-auto px-3 py-2 text-[13px] font-normal text-ink ${compact ? "rich-text-compact max-h-[220px] min-h-[76px]" : "max-h-[320px] min-h-[120px]"}`} />
     </div>
   );
 }
@@ -117,7 +121,7 @@ function Divider() {
   return <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />;
 }
 
-/** Read-only rendering of task content (sanitized). */
+/** Read-only rendering of rich text content (sanitized). */
 export function RichTextView({ value, className }: { value: string | null | undefined; className?: string }) {
   const html = useMemo(() => contentToHtml(value), [value]);
   if (!html) return null;

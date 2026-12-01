@@ -68,11 +68,12 @@ func periodReminderBody(category, startAt, endAt, description, notes string, lin
 		lines = append(lines, "Category: "+category)
 	}
 	lines = append(lines, "Linked tasks: "+itoa(linkedTaskCount))
-	if strings.TrimSpace(description) != "" {
-		lines = append(lines, "", strings.TrimSpace(description))
+	// Description and notes come from the rich text editor (or are older plain text).
+	if text := RichTextToPlain(description); text != "" {
+		lines = append(lines, "", text)
 	}
-	if strings.TrimSpace(notes) != "" {
-		lines = append(lines, "", "Notes: "+strings.TrimSpace(notes))
+	if text := RichTextToPlain(notes); text != "" {
+		lines = append(lines, "", "Notes: "+text)
 	}
 	return strings.Join(lines, "\n")
 }

@@ -193,7 +193,16 @@ func (s *Store) writeCSV(file *os.File) error {
 		}
 	}
 	for _, period := range s.periods() {
-		if err := writer.Write([]string{"period", period.ID, period.Title, period.Status, period.StartAtUTC, period.EndAtUTC, ""}); err != nil {
+		// Description and notes are rich text too; export them as plain text like task content.
+		var details []string
+		for _, part := range []*string{period.Description, period.Notes} {
+			if part != nil {
+				if text := RichTextToPlain(*part); text != "" {
+					details = append(details, text)
+				}
+			}
+		}
+		if err := writer.Write([]string{"period", period.ID, period.Title, period.Status, period.StartAtUTC, period.EndAtUTC, strings.Join(details, "\n\n")}); err != nil {
 			return err
 		}
 	}
