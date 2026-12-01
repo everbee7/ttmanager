@@ -12,15 +12,16 @@ var ErrNoWindow = errors.New("no window is focused")
 var errUnsupported = errors.New("window controls are only available on Windows")
 
 type Window struct {
-	Handle  string `json:"handle"`
-	Title   string `json:"title"`
-	Process string `json:"process"`
-	Pinned  bool   `json:"pinned"`
-	Opacity int    `json:"opacity"`
-	X       int    `json:"x"`
-	Y       int    `json:"y"`
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
+	Handle       string `json:"handle"`
+	Title        string `json:"title"`
+	Process      string `json:"process"`
+	Pinned       bool   `json:"pinned"`
+	Opacity      int    `json:"opacity"`
+	ClickThrough bool   `json:"clickThrough"`
+	X            int    `json:"x"`
+	Y            int    `json:"y"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
 }
 
 type TextResult struct {
@@ -37,3 +38,8 @@ func Reset(uintptr) error                       { return errUnsupported }
 func ResetAll() int                             { return 0 }
 func Capture(uintptr) ([]byte, int, int, error) { return nil, 0, 0, errUnsupported }
 func ReadText(uintptr) (TextResult, error)      { return TextResult{}, errUnsupported }
+func SetClickThrough(uintptr, bool) error       { return errUnsupported }
+func ClickThroughWindows() []uintptr            { return nil }
+func ClipboardSequence() uint32                 { return 0 }
+func Paste(uintptr) error                       { return errUnsupported }
+func OcrImage([]byte) (string, error)           { return "", errUnsupported }

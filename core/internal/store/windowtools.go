@@ -9,36 +9,64 @@ import (
 
 // WindowHotkeys are Electron accelerator strings ("" = not assigned).
 type WindowHotkeys struct {
-	Pin         string `json:"pin"`
-	OpacityUp   string `json:"opacityUp"`
-	OpacityDown string `json:"opacityDown"`
-	CopyText    string `json:"copyText"`
-	Screenshot  string `json:"screenshot"`
-	Reset       string `json:"reset"`
+	Pin          string `json:"pin"`
+	ClickThrough string `json:"clickThrough"`
+	OpacityUp    string `json:"opacityUp"`
+	OpacityDown  string `json:"opacityDown"`
+	Reset        string `json:"reset"`
+	CopyText     string `json:"copyText"`
+	Screenshot   string `json:"screenshot"`
+	RegionText   string `json:"regionText"`
+	RegionShot   string `json:"regionShot"`
+	PinShot      string `json:"pinShot"`
+	ColorPick    string `json:"colorPick"`
+	ClipHistory  string `json:"clipHistory"`
 }
 
-// WindowTools configures the global shortcuts that act on the focused window.
+// WindowTools configures the global shortcuts for window and screen tools.
 type WindowTools struct {
+	// Version tells settings saved before a round of new tools apart, so the
+	// new ones start with their defaults instead of empty.
+	Version     int           `json:"version"`
 	Enabled     bool          `json:"enabled"`
 	OpacityStep int           `json:"opacityStep"`
 	Hotkeys     WindowHotkeys `json:"hotkeys"`
+	// ColorFormat is what the colour picker copies: hex, rgb or hsl.
+	ColorFormat string `json:"colorFormat"`
+	// HideFromCapture keeps the app's floating tool windows out of
+	// screenshots, recordings and screen sharing.
+	HideFromCapture  bool `json:"hideFromCapture"`
+	ClipboardHistory bool `json:"clipboardHistory"`
 }
+
+const windowToolsVersion = 2
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
+var validColorFormats = map[string]bool{"hex": true, "rgb": true, "hsl": true}
 
 func defaultWindowTools() WindowTools {
 	return WindowTools{
+		Version:     windowToolsVersion,
 		Enabled:     true,
 		OpacityStep: 10,
 		Hotkeys: WindowHotkeys{
-			Pin:         "Ctrl+Alt+T",
-			OpacityUp:   "Ctrl+Alt+=",
-			OpacityDown: "Ctrl+Alt+-",
-			CopyText:    "Ctrl+Alt+C",
-			Screenshot:  "Ctrl+Alt+P",
-			Reset:       "Ctrl+Alt+0",
+			Pin:          "Ctrl+Alt+T",
+			ClickThrough: "Ctrl+Alt+G",
+			OpacityUp:    "Ctrl+Alt+=",
+			OpacityDown:  "Ctrl+Alt+-",
+			Reset:        "Ctrl+Alt+0",
+			CopyText:     "Ctrl+Alt+C",
+			Screenshot:   "Ctrl+Alt+P",
+			RegionText:   "Ctrl+Alt+X",
+			RegionShot:   "Ctrl+Alt+A",
+			PinShot:      "Ctrl+Alt+F",
+			ColorPick:    "Ctrl+Alt+I",
+			ClipHistory:  "Ctrl+Alt+V",
 		},
+		ColorFormat:      "hex",
+		HideFromCapture:  true,
+		ClipboardHistory: true,
 	}
 }
 
@@ -57,13 +85,49 @@ func parseWindowTools(raw string) WindowTools {
 	return normalized
 }
 
+func (h *WindowHotkeys) all() []*string {
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory}
+}
+
+// upgradeWindowTools gives tools added after the settings were saved their
+// defaults. A default shortcut the user already gave to something else stays
+// unassigned.
+func upgradeWindowTools(tools WindowTools) WindowTools {
+	if tools.Version >= windowToolsVersion {
+		return tools
+	}
+	defaults := defaultWindowTools()
+	taken := map[string]bool{}
+	for _, key := range tools.Hotkeys.all() {
+		taken[strings.ToLower(strings.TrimSpace(*key))] = true
+	}
+	fill := func(target *string, value string) {
+		if *target == "" && !taken[strings.ToLower(value)] {
+			*target = value
+		}
+	}
+	fill(&tools.Hotkeys.ClickThrough, defaults.Hotkeys.ClickThrough)
+	fill(&tools.Hotkeys.RegionText, defaults.Hotkeys.RegionText)
+	fill(&tools.Hotkeys.RegionShot, defaults.Hotkeys.RegionShot)
+	fill(&tools.Hotkeys.PinShot, defaults.Hotkeys.PinShot)
+	fill(&tools.Hotkeys.ColorPick, defaults.Hotkeys.ColorPick)
+	fill(&tools.Hotkeys.ClipHistory, defaults.Hotkeys.ClipHistory)
+	tools.HideFromCapture = true
+	tools.ClipboardHistory = true
+	tools.Version = windowToolsVersion
+	return tools
+}
+
 func normalizeWindowTools(tools WindowTools) (WindowTools, error) {
+	tools = upgradeWindowTools(tools)
 	if !validOpacitySteps[tools.OpacityStep] {
 		tools.OpacityStep = 10
 	}
-	keys := []*string{&tools.Hotkeys.Pin, &tools.Hotkeys.OpacityUp, &tools.Hotkeys.OpacityDown, &tools.Hotkeys.CopyText, &tools.Hotkeys.Screenshot, &tools.Hotkeys.Reset}
+	if !validColorFormats[tools.ColorFormat] {
+		tools.ColorFormat = "hex"
+	}
 	seen := map[string]bool{}
-	for _, key := range keys {
+	for _, key := range tools.Hotkeys.all() {
 		*key = strings.TrimSpace(*key)
 		if *key == "" {
 			continue

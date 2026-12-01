@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -51,12 +52,19 @@ var (
 	procOpenProcess                = kernel32.NewProc("OpenProcess")
 	procCloseHandle                = kernel32.NewProc("CloseHandle")
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
+	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
+	procKeybdEvent                 = user32.NewProc("keybd_event")
+	procGetClipboardSequenceNumber = user32.NewProc("GetClipboardSequenceNumber")
 )
 
 const (
 	gwlExStyle          = ^uintptr(19) // -20
 	wsExTopmost         = 0x00000008
 	wsExLayered         = 0x00080000
+	wsExTransparent     = 0x00000020
+	vkControl           = 0x11
+	vkV                 = 0x56
+	keyEventKeyUp       = 0x0002
 	hwndTopmost         = ^uintptr(0) // -1
 	hwndNoTopmost       = ^uintptr(1) // -2
 	swpNoSize           = 0x0001
@@ -96,10 +104,12 @@ type Window struct {
 	Process string `json:"process"`
 	Pinned  bool   `json:"pinned"`
 	Opacity int    `json:"opacity"`
-	X       int    `json:"x"`
-	Y       int    `json:"y"`
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
+	// ClickThrough: mouse clicks pass through to whatever is underneath.
+	ClickThrough bool `json:"clickThrough"`
+	X            int  `json:"x"`
+	Y            int  `json:"y"`
+	Width        int  `json:"width"`
+	Height       int  `json:"height"`
 }
 
 // Windows we changed, so they can be listed and restored. The value records
@@ -166,15 +176,16 @@ func Describe(hwnd uintptr) Window {
 	ensureDpiAware()
 	bounds := frameBounds(hwnd)
 	return Window{
-		Handle:  fmt.Sprintf("%d", hwnd),
-		Title:   windowText(hwnd),
-		Process: processName(hwnd),
-		Pinned:  exStyle(hwnd)&wsExTopmost != 0,
-		Opacity: opacity(hwnd),
-		X:       int(bounds.Left),
-		Y:       int(bounds.Top),
-		Width:   int(bounds.Right - bounds.Left),
-		Height:  int(bounds.Bottom - bounds.Top),
+		Handle:       fmt.Sprintf("%d", hwnd),
+		Title:        windowText(hwnd),
+		Process:      processName(hwnd),
+		Pinned:       exStyle(hwnd)&wsExTopmost != 0,
+		Opacity:      opacity(hwnd),
+		ClickThrough: exStyle(hwnd)&wsExTransparent != 0,
+		X:            int(bounds.Left),
+		Y:            int(bounds.Top),
+		Width:        int(bounds.Right - bounds.Left),
+		Height:       int(bounds.Bottom - bounds.Top),
 	}
 }
 
@@ -209,7 +220,7 @@ func SetOpacity(hwnd uintptr, percent int) error {
 		originalLayered = wasLayered
 	}
 	managedMu.Unlock()
-	if percent == 100 && !originalLayered {
+	if percent == 100 && !originalLayered && style&wsExTransparent == 0 {
 		// Fully opaque again: drop the layered style we added so the window renders normally.
 		if wasLayered {
 			if r, _, callErr := procSetWindowLongPtrW.Call(hwnd, gwlExStyle, style&^wsExLayered); r == 0 && callErr != syscall.Errno(0) {
@@ -230,8 +241,88 @@ func SetOpacity(hwnd uintptr, percent int) error {
 	return nil
 }
 
-// Reset restores a window to normal: not pinned and fully opaque.
+// SetClickThrough makes mouse clicks pass through a window to whatever is
+// underneath it, or makes it clickable again. Windows only honours this on
+// layered windows, so the layered style is added when needed.
+func SetClickThrough(hwnd uintptr, on bool) error {
+	style := exStyle(hwnd)
+	track(hwnd)
+	if !on {
+		if style&wsExTransparent == 0 {
+			return nil
+		}
+		if r, _, callErr := procSetWindowLongPtrW.Call(hwnd, gwlExStyle, style&^wsExTransparent); r == 0 && callErr != syscall.Errno(0) {
+			return friendly(callErr, "change")
+		}
+		if opacity(hwnd) == 100 {
+			// Drops the layered style again if we were the ones who added it.
+			return SetOpacity(hwnd, 100)
+		}
+		return nil
+	}
+	if r, _, callErr := procSetWindowLongPtrW.Call(hwnd, gwlExStyle, style|wsExTransparent|wsExLayered); r == 0 && callErr != syscall.Errno(0) {
+		return friendly(callErr, "change")
+	}
+	if style&wsExLayered == 0 {
+		// A newly layered window is invisible until it is given an alpha.
+		if ok, _, callErr := procSetLayeredWindowAttributes.Call(hwnd, 0, 255, lwaAlpha); ok == 0 {
+			return friendly(callErr, "change")
+		}
+	}
+	return nil
+}
+
+// ClickThroughWindows lists the windows we made click-through. They can't be
+// clicked, so the hotkey needs another way to find them again.
+func ClickThroughWindows() []uintptr {
+	managedMu.Lock()
+	defer managedMu.Unlock()
+	var out []uintptr
+	for hwnd := range managed {
+		if ok, _, _ := procIsWindow.Call(hwnd); ok != 0 && exStyle(hwnd)&wsExTransparent != 0 {
+			out = append(out, hwnd)
+		}
+	}
+	return out
+}
+
+// ClipboardSequence changes every time the clipboard content changes.
+func ClipboardSequence() uint32 {
+	n, _, _ := procGetClipboardSequenceNumber.Call()
+	return uint32(n)
+}
+
+// Paste presses Ctrl+V in the given window. It only does so once that window
+// really has focus, so the keys can never land in a different app.
+func Paste(hwnd uintptr) error {
+	focused := func() bool {
+		current, _, _ := procGetForegroundWindow.Call()
+		if root, _, _ := procGetAncestor.Call(current, gaRoot); root != 0 {
+			current = root
+		}
+		return current == hwnd
+	}
+	for attempt := 0; attempt < 20 && !focused(); attempt++ {
+		if attempt == 8 {
+			procSetForegroundWindow.Call(hwnd)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !focused() {
+		return errors.New("the window lost focus")
+	}
+	procKeybdEvent.Call(vkControl, 0, 0, 0)
+	procKeybdEvent.Call(vkV, 0, 0, 0)
+	procKeybdEvent.Call(vkV, 0, keyEventKeyUp, 0)
+	procKeybdEvent.Call(vkControl, 0, keyEventKeyUp, 0)
+	return nil
+}
+
+// Reset restores a window to normal: not pinned, clickable and fully opaque.
 func Reset(hwnd uintptr) error {
+	if style := exStyle(hwnd); style&wsExTransparent != 0 {
+		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, style&^wsExTransparent)
+	}
 	pinErr := SetPinned(hwnd, false)
 	opacityErr := SetOpacity(hwnd, 100)
 	managedMu.Lock()
