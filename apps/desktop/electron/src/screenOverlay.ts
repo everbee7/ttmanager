@@ -1,12 +1,14 @@
-import { BrowserWindow, desktopCapturer, ipcMain, screen, type Display, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage, type Rectangle } from "electron";
+import { BrowserWindow, desktopCapturer, ipcMain, nativeImage, screen, type Display, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage, type Rectangle } from "electron";
 import type { Rgb } from "./color";
 
 export type OverlayMode = "text" | "shot" | "pin" | "color";
-export type RegionPick = { image: NativeImage; bounds: Rectangle };
+export type ShotAction = "copy" | "save" | "pin" | "text";
+export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction };
 type Shot = { display: Display; image: NativeImage };
 type OverlayResult =
   | { kind: "cancel" }
-  | { kind: "region"; x: number; y: number; width: number; height: number }
+  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction }
+  | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 type Session = {
   id: number;
@@ -18,6 +20,11 @@ type Session = {
 };
 
 const IDLE_RELEASE_MS = 10 * 60_000;
+const ACTIONS: ShotAction[] = ["copy", "save", "pin", "text"];
+/** A pick that nobody finishes is cancelled. Annotating a screenshot takes longer than dragging a region. */
+const PICK_TIMEOUT_MS = 2 * 60_000;
+const EDIT_TIMEOUT_MS = 30 * 60_000;
+const MAX_IMAGE_BYTES = 80 * 1024 * 1024;
 
 /**
  * Freezes the screen and lets the user drag a region or pick a pixel.
@@ -57,7 +64,7 @@ export class ScreenOverlay {
       const shots = await captureDisplays();
       if (!shots.length) throw new Error("Couldn't capture the screen");
       return await new Promise<RegionPick | null>((resolve) => {
-        const session: Session = { id: ++this.counter, mode, shots: new Map(), onColor, finish: resolve, timeout: setTimeout(() => this.end(null), 120_000) };
+        const session: Session = { id: ++this.counter, mode, shots: new Map(), onColor, finish: resolve, timeout: setTimeout(() => this.end(null), mode === "shot" ? EDIT_TIMEOUT_MS : PICK_TIMEOUT_MS) };
         this.session = session;
         for (const shot of shots) void this.present(session, shot).catch(() => this.end(null));
       });
@@ -125,8 +132,17 @@ export class ScreenOverlay {
     const height = clamp(Math.round(result.height), 0, size.height - y);
     if (width < 3 || height < 3) return this.end(null);
     const scale = size.width / shot.display.bounds.width;
+    const action = ACTIONS.includes(result.action as ShotAction) ? (result.action as ShotAction) : undefined;
+    // An edited screenshot arrives as a finished picture; a plain region is cut from our own capture.
+    let image = shot.image.crop({ x, y, width, height });
+    if (result.kind === "image") {
+      if (session.mode !== "shot" || !action || !result.png || result.png.byteLength > MAX_IMAGE_BYTES) return this.end(null);
+      image = nativeImage.createFromBuffer(Buffer.from(result.png));
+      if (image.isEmpty()) return this.end(null);
+    }
     this.end({
-      image: shot.image.crop({ x, y, width, height }),
+      image,
+      action,
       bounds: {
         x: Math.round(shot.display.bounds.x + x / scale),
         y: Math.round(shot.display.bounds.y + y / scale),

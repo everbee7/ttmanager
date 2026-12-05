@@ -1,14 +1,15 @@
-import { Camera, Pin, Type } from "lucide-react";
+import { Pin, Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OverlayFrame, OverlayMode } from "@shared/contracts";
 import { formatColor, rgbToHex, type Rgb } from "@/lib/color";
+import { ScreenshotEditor } from "@/components/ScreenshotEditor";
 
 type Meta = Omit<OverlayFrame, "pixels">;
 type Point = { x: number; y: number };
 
-const REGION_LABELS: Record<Exclude<OverlayMode, "color">, { label: string; icon: typeof Type }> = {
+type RegionMode = Exclude<OverlayMode, "color" | "shot">;
+const REGION_LABELS: Record<RegionMode, { label: string; icon: typeof Type }> = {
   text: { label: "Copy text", icon: Type },
-  shot: { label: "Screenshot", icon: Camera },
   pin: { label: "Pin", icon: Pin }
 };
 /** Pixels shown across the colour loupe, from closest to widest. */
@@ -56,7 +57,9 @@ export function OverlayPage() {
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       {meta && (meta.mode === "color"
         ? <ColorPicker key={meta.session} meta={meta} canvas={canvasRef} />
-        : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
+        : meta.mode === "shot"
+          ? <ScreenshotEditor key={meta.session} meta={meta} canvas={canvasRef} />
+          : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
     </div>
   );
 }
@@ -88,7 +91,7 @@ function useCancelKeys(session: number, extra?: (event: KeyboardEvent) => void) 
   }, [session]);
 }
 
-function RegionSelect({ meta, mode }: { meta: Meta; mode: Exclude<OverlayMode, "color"> }) {
+function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
   const [start, setStart] = useState<Point | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
   useCancelKeys(meta.session);
