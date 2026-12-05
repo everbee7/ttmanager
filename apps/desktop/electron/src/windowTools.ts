@@ -1,4 +1,7 @@
-import { BrowserWindow, clipboard, globalShortcut, nativeImage, screen, type Rectangle } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, nativeImage, screen, type NativeImage, type Rectangle } from "electron";
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { StickyNotes } from "./stickyNotes";
 import { formatColor, toHex, type ColorFormat, type Rgb } from "./color";
 import type { ScreenOverlay } from "./screenOverlay";
 import type { Stickers } from "./stickers";
@@ -8,14 +11,14 @@ import type { ColorHistory } from "./colorHistory";
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
 type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; clickThrough: boolean; x: number; y: number; width: number; height: number };
 
-type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color";
+type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color" | "note" | "save";
 type OsdOptions = { target?: TargetWindow; area?: Rectangle; percent?: number; durationMs?: number; color?: string };
 
 /**
@@ -32,6 +35,8 @@ export class WindowTools {
   private paused = false;
   private busy = false;
   private osd: Osd;
+  /** Where the last screenshot was saved; the next Save dialog opens there. */
+  private saveDir = "";
 
   constructor(private backend: Backend, private tools: ToolDeps) {
     this.osd = new Osd(() => this.hideFromCapture());
@@ -59,6 +64,7 @@ export class WindowTools {
     if (previous?.hideFromCapture !== config.hideFromCapture) {
       this.tools.stickers.applyCaptureProtection();
       this.tools.clips.applyCaptureProtection();
+      this.tools.notes.applyCaptureProtection();
     }
     this.tools.clips.refresh();
     this.register();
@@ -132,6 +138,37 @@ export class WindowTools {
     }
   }
 
+  /** Reads the text in a picture and puts it on the clipboard. */
+  private async copyTextFrom(picture: NativeImage, bounds: Rectangle) {
+    this.osd.show("busy", "Reading text...", { area: bounds, durationMs: 45_000 });
+    // Windows OCR misses small text, so small selections are enlarged first.
+    const size = picture.getSize();
+    const factor = Math.min(size.height < 120 ? 3 : size.height < 400 ? 2 : 1, Math.floor(6000 / size.width) || 1);
+    const image = factor > 1 ? picture.resize({ width: size.width * factor, quality: "best" }) : picture;
+    const result = await this.backend<{ text: string }>({ type: "window.ocr", payload: { png: image.toPNG().toString("base64") } }, 40_000);
+    if (!result.ok) return this.osd.show("error", result.error.message, { area: bounds });
+    clipboard.writeText(result.data.text);
+    return this.osd.show("text", `Text copied · ${result.data.text.length.toLocaleString()} chars`, { area: bounds });
+  }
+
+  /** Asks where to save a screenshot. Cancelling keeps it on the clipboard so the work is not lost. */
+  private async saveImage(image: NativeImage, bounds: Rectangle) {
+    const jpeg = (file: string) => /\.jpe?g$/i.test(file);
+    const folder = this.saveDir || app.getPath("pictures");
+    const result = await dialog.showSaveDialog({
+      title: "Save screenshot",
+      defaultPath: path.join(folder, `Screenshot ${timestamp()}.png`),
+      filters: [{ name: "PNG image", extensions: ["png"] }, { name: "JPEG image", extensions: ["jpg", "jpeg"] }]
+    });
+    if (result.canceled || !result.filePath) {
+      clipboard.writeImage(image);
+      return this.osd.show("image", "Not saved · copied instead", { area: bounds });
+    }
+    await fs.writeFile(result.filePath, jpeg(result.filePath) ? image.toJPEG(92) : image.toPNG());
+    this.saveDir = path.dirname(result.filePath);
+    return this.osd.show("save", `Saved · ${path.basename(result.filePath)}`, { area: bounds, durationMs: 2200 });
+  }
+
   private async perform(action: WindowAction) {
     const step = this.config?.opacityStep ?? 10;
     switch (action) {
@@ -147,23 +184,27 @@ export class WindowTools {
       }
       case "regionText": {
         const pick = await this.tools.overlay.pick("text");
-        if (!pick) return;
-        this.osd.show("busy", "Reading text...", { area: pick.bounds, durationMs: 45_000 });
-        // Windows OCR misses small text, so small selections are enlarged first.
-        const size = pick.image.getSize();
-        const factor = Math.min(size.height < 120 ? 3 : size.height < 400 ? 2 : 1, Math.floor(6000 / size.width) || 1);
-        const image = factor > 1 ? pick.image.resize({ width: size.width * factor, quality: "best" }) : pick.image;
-        const result = await this.backend<{ text: string }>({ type: "window.ocr", payload: { png: image.toPNG().toString("base64") } }, 40_000);
-        if (!result.ok) return this.osd.show("error", result.error.message, { area: pick.bounds });
-        clipboard.writeText(result.data.text);
-        return this.osd.show("text", `Text copied · ${result.data.text.length.toLocaleString()} chars`, { area: pick.bounds });
+        if (pick) await this.copyTextFrom(pick.image, pick.bounds);
+        return;
       }
       case "regionShot": {
         const pick = await this.tools.overlay.pick("shot");
         if (!pick) return;
+        if (pick.action === "text") return this.copyTextFrom(pick.image, pick.bounds);
+        if (pick.action === "pin") return void this.tools.stickers.create(pick.image, pick.bounds);
+        if (pick.action === "save") return this.saveImage(pick.image, pick.bounds);
         clipboard.writeImage(pick.image);
         const size = pick.image.getSize();
         return this.osd.show("image", `Screenshot copied · ${size.width}×${size.height}`, { area: pick.bounds });
+      }
+      case "newNote": {
+        await this.tools.notes.newSticky();
+        return;
+      }
+      case "toggleNotes": {
+        const { hidden, count } = this.tools.notes.toggleAll();
+        if (!count) return this.osd.show("note", "No notes on the desktop");
+        return this.osd.show("note", hidden ? `${count} note${count === 1 ? "" : "s"} hidden` : `${count} note${count === 1 ? "" : "s"} shown`);
       }
       case "pinShot": {
         const pick = await this.tools.overlay.pick("pin");
@@ -214,6 +255,11 @@ export class WindowTools {
       }
     }
   }
+}
+
+function timestamp(now = new Date()) {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
 }
 
 /** Small badge shown over the target window; never takes focus. */
@@ -301,7 +347,9 @@ const ICONS: Record<Icon, string> = {
   busy: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
   ghost: '<path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/>',
   solid: '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>',
-  color: ''
+  color: '',
+  note: '<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/>',
+  save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>'
 };
 
 const OSD_HTML = `<!doctype html><html><head><meta charset="utf-8">

@@ -117,6 +117,20 @@ contextBridge.exposeInMainWorld("tt", {
     onOpen: (handler: () => void) => subscribe("clips:open", handler),
     onChange: (handler: () => void) => subscribe("clips:changed", handler)
   },
+  notes: {
+    list: (trashed = false) => ipcRenderer.invoke("notes:list", trashed),
+    get: (id: string) => ipcRenderer.invoke("notes:get", id),
+    create: (input: unknown) => ipcRenderer.invoke("notes:create", input),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke("notes:update", id, patch),
+    remove: (id: string) => ipcRenderer.invoke("notes:remove", id),
+    restore: (id: string) => ipcRenderer.invoke("notes:restore", id),
+    purge: (id: string) => ipcRenderer.invoke("notes:purge", id),
+    emptyTrash: () => ipcRenderer.invoke("notes:emptyTrash"),
+    discardIfEmpty: (id: string) => ipcRenderer.invoke("notes:discardIfEmpty", id),
+    closeSticky: (id: string) => ipcRenderer.invoke("notes:closeSticky", id),
+    openInApp: (id: string) => ipcRenderer.invoke("notes:openInApp", id),
+    onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
+  },
   timer: {
     get: () => ipcRenderer.invoke("timer:get"),
     start: (durationMs: number, label: string) => ipcRenderer.invoke("timer:start", { durationMs, label }),
