@@ -17,6 +17,8 @@ import { ColorsPage } from "./pages/ColorsPage";
 import { OverlayPage } from "./pages/OverlayPage";
 import { StickerPage } from "./pages/StickerPage";
 import { ClipsPage } from "./pages/ClipsPage";
+import { NotesPage } from "./pages/NotesPage";
+import { StickyNotePage } from "./pages/StickyNotePage";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -47,6 +49,7 @@ const router = createHashRouter([
       { path: "worklog", element: <WorklogPage /> },
       { path: "timer", element: <TimerPage /> },
       { path: "windows", element: <WindowsPage /> },
+      { path: "notes", element: <NotesPage /> },
       { path: "colors", element: <ColorsPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
@@ -56,7 +59,8 @@ const router = createHashRouter([
   // Pages for the app's small tool windows; they have no shell around them.
   { path: "/overlay", element: <OverlayPage /> },
   { path: "/sticker", element: <StickerPage /> },
-  { path: "/clips", element: <ClipsPage /> }
+  { path: "/clips", element: <ClipsPage /> },
+  { path: "/note", element: <StickyNotePage /> }
 ]);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
