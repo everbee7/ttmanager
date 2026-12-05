@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Blend, Camera, ClipboardList, Crop, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
+import { Blend, Camera, ClipboardList, Crop, EyeOff, Images, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
@@ -15,13 +15,15 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   copyText: { label: "Copy text", icon: Type },
   screenshot: { label: "Copy screenshot", icon: Camera },
   regionText: { label: "Copy text from region", icon: ScanText },
-  regionShot: { label: "Screenshot region", icon: Crop },
-  pinShot: { label: "Pin region on screen", icon: StickyNote },
+  regionShot: { label: "Screenshot & annotate", icon: Crop },
+  pinShot: { label: "Pin region on screen", icon: Images },
   colorPick: { label: "Pick color", icon: Pipette },
-  clipHistory: { label: "Clipboard history", icon: ClipboardList }
+  clipHistory: { label: "Clipboard history", icon: ClipboardList },
+  newNote: { label: "New sticky note", icon: StickyNote },
+  toggleNotes: { label: "Hide or show sticky notes", icon: EyeOff }
 };
 const WINDOW_GROUP: WindowAction[] = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot"];
-const SCREEN_GROUP: WindowAction[] = ["regionText", "regionShot", "pinShot", "colorPick", "clipHistory"];
+const SCREEN_GROUP: WindowAction[] = ["regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"];
 const STEPS = [5, 10, 20, 25];
 
 export function WindowsPage() {

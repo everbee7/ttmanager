@@ -17,6 +17,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Open Reminders", hint: "Configure recurring reminders", run: () => navigate("/reminders") },
     { label: "Open Work log", hint: "See logged working hours", run: () => navigate("/worklog") },
     { label: "Start a timer", hint: "Count down and get an alert", run: () => navigate("/timer") },
+    { label: "Open Notes", hint: "Notes and sticky notes", run: () => navigate("/notes") },
+    { label: "New note", hint: "Write something down", run: () => navigate("/notes?add=note") },
     { label: "Open Windows", hint: "Pin, opacity and capture hotkeys", run: () => navigate("/windows") },
     { label: "Open Colors", hint: "Pick and convert colors", run: () => navigate("/colors") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }
