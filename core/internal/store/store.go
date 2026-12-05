@@ -226,6 +226,9 @@ func (s *Store) Migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_periods_end ON time_periods(end_at_utc)`,
 		`CREATE INDEX IF NOT EXISTS idx_reminders_lookup ON reminders(status, remind_at_utc)`,
 	}
+	if err := s.migrateNotes(); err != nil {
+		return err
+	}
 	if err := s.migrateWorklog(); err != nil {
 		return err
 	}

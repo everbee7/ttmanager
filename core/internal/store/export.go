@@ -134,6 +134,7 @@ func (s *Store) ClearData() error {
 		`DELETE FROM task_completion_history`,
 		`DELETE FROM period_completion_history`,
 		`DELETE FROM activity_sessions`,
+		`DELETE FROM notes`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(statement); err != nil {
