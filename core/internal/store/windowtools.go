@@ -21,6 +21,8 @@ type WindowHotkeys struct {
 	PinShot      string `json:"pinShot"`
 	ColorPick    string `json:"colorPick"`
 	ClipHistory  string `json:"clipHistory"`
+	NewNote      string `json:"newNote"`
+	ToggleNotes  string `json:"toggleNotes"`
 }
 
 // WindowTools configures the global shortcuts for window and screen tools.
@@ -39,7 +41,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 2
+const windowToolsVersion = 3
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -63,6 +65,8 @@ func defaultWindowTools() WindowTools {
 			PinShot:      "Ctrl+Alt+F",
 			ColorPick:    "Ctrl+Alt+I",
 			ClipHistory:  "Ctrl+Alt+V",
+			NewNote:      "Ctrl+Alt+N",
+			ToggleNotes:  "Ctrl+Alt+H",
 		},
 		ColorFormat:      "hex",
 		HideFromCapture:  true,
@@ -86,7 +90,7 @@ func parseWindowTools(raw string) WindowTools {
 }
 
 func (h *WindowHotkeys) all() []*string {
-	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory}
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes}
 }
 
 // upgradeWindowTools gives tools added after the settings were saved their
@@ -106,14 +110,20 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 			*target = value
 		}
 	}
-	fill(&tools.Hotkeys.ClickThrough, defaults.Hotkeys.ClickThrough)
-	fill(&tools.Hotkeys.RegionText, defaults.Hotkeys.RegionText)
-	fill(&tools.Hotkeys.RegionShot, defaults.Hotkeys.RegionShot)
-	fill(&tools.Hotkeys.PinShot, defaults.Hotkeys.PinShot)
-	fill(&tools.Hotkeys.ColorPick, defaults.Hotkeys.ColorPick)
-	fill(&tools.Hotkeys.ClipHistory, defaults.Hotkeys.ClipHistory)
-	tools.HideFromCapture = true
-	tools.ClipboardHistory = true
+	if tools.Version < 2 {
+		// Screen tools.
+		fill(&tools.Hotkeys.ClickThrough, defaults.Hotkeys.ClickThrough)
+		fill(&tools.Hotkeys.RegionText, defaults.Hotkeys.RegionText)
+		fill(&tools.Hotkeys.RegionShot, defaults.Hotkeys.RegionShot)
+		fill(&tools.Hotkeys.PinShot, defaults.Hotkeys.PinShot)
+		fill(&tools.Hotkeys.ColorPick, defaults.Hotkeys.ColorPick)
+		fill(&tools.Hotkeys.ClipHistory, defaults.Hotkeys.ClipHistory)
+		tools.HideFromCapture = true
+		tools.ClipboardHistory = true
+	}
+	// Version 3: sticky notes.
+	fill(&tools.Hotkeys.NewNote, defaults.Hotkeys.NewNote)
+	fill(&tools.Hotkeys.ToggleNotes, defaults.Hotkeys.ToggleNotes)
 	tools.Version = windowToolsVersion
 	return tools
 }

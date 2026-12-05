@@ -110,14 +110,14 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
 export type ColorFormat = (typeof COLOR_FORMATS)[number];
 
 export const WindowToolsSchema = z.object({
-  version: z.number().int().default(2),
+  version: z.number().int().default(3),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
@@ -132,7 +132,9 @@ export const WindowToolsSchema = z.object({
     regionShot: z.string().default(""),
     pinShot: z.string().default(""),
     colorPick: z.string().default(""),
-    clipHistory: z.string().default("")
+    clipHistory: z.string().default(""),
+    newNote: z.string().default(""),
+    toggleNotes: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -140,13 +142,13 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 2,
+  version: 3,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
     pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
-    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V"
+    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H"
   },
   colorFormat: "hex",
   hideFromCapture: true,
@@ -251,11 +253,29 @@ export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 export type OverlayMode = "text" | "shot" | "pin" | "color";
 /** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
 export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; pixels: Uint8Array };
+/** What to do with an edited screenshot. */
+export type ShotAction = "copy" | "save" | "pin" | "text";
 export type OverlayResult =
   | { kind: "cancel" }
-  | { kind: "region"; x: number; y: number; width: number; height: number }
+  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction }
+  | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 
+export const NOTE_COLORS = ["yellow", "green", "blue", "pink", "purple", "gray"] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+/** A note. `sticky` ones are also shown as small windows on the desktop. */
+export type Note = {
+  id: string;
+  content: string;
+  color: NoteColor;
+  pinned: boolean;
+  sticky: boolean;
+  onTop: boolean;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  deletedAtUtc: string | null;
+};
+export type NotePatch = Partial<Pick<Note, "content" | "color" | "pinned" | "sticky" | "onTop">>;
 export type ClipEntry = { id: string; kind: "text" | "image"; text: string; preview: string; width: number; height: number; at: number };
 export type StickerInfo = { dataUrl: string; width: number; height: number };
 export type DataTransferResult =
