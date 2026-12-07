@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -41,6 +41,10 @@ declare global {
         restart: (id: string) => Promise<void>;
       };
       worklog: { status: () => Promise<WorklogStatus> };
+      windowTools: {
+        state: () => Promise<WindowToolsState>;
+        pause: (paused: boolean) => Promise<void>;
+      };
       timer: {
         get: () => Promise<TimerState>;
         start: (durationMs: number, label: string) => Promise<TimerState>;

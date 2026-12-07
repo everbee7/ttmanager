@@ -74,6 +74,10 @@ contextBridge.exposeInMainWorld("tt", {
   worklog: {
     status: () => ipcRenderer.invoke("worklog:status")
   },
+  windowTools: {
+    state: () => ipcRenderer.invoke("windowTools:state"),
+    pause: (paused: boolean) => ipcRenderer.invoke("windowTools:pause", paused)
+  },
   timer: {
     get: () => ipcRenderer.invoke("timer:get"),
     start: (durationMs: number, label: string) => ipcRenderer.invoke("timer:start", { durationMs, label }),
