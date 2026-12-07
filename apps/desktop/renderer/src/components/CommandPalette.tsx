@@ -14,7 +14,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Go to Today", hint: "Open dashboard", run: () => navigate("/") },
     { label: "Go to Timeline", hint: "Open day planner", run: () => navigate("/timeline") },
     { label: "Go to Tasks", hint: "Open task manager", run: () => navigate("/tasks") },
-    { label: "Open Reports", hint: "Review productivity", run: () => navigate("/reports") },
+    { label: "Open Reminders", hint: "Configure recurring reminders", run: () => navigate("/reminders") },
+    { label: "Open Work log", hint: "See logged working hours", run: () => navigate("/worklog") },
+    { label: "Start a timer", hint: "Count down and get an alert", run: () => navigate("/timer") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }
   ], [navigate]);
   const visible = query ? new Fuse(commands, { keys: ["label", "hint"], threshold: 0.35 }).search(query).map((r) => r.item) : commands;

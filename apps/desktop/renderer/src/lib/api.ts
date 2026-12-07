@@ -1,4 +1,5 @@
-import { SnapshotSchema, type AppSettings, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
+import { z } from "zod";
+import { ActivitySessionSchema, SnapshotSchema, type ActivitySession, type AppSettings, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type RpcRequest = { type: string; payload?: unknown };
@@ -46,6 +47,12 @@ function electronRpc<T>(request: RpcRequest): Promise<ApiResponse<T>> {
       return tt.linkTaskPeriod(payload.taskId, payload.periodId) as Promise<ApiResponse<T>>;
     }
     case "settings.update": return tt.updateSettings(request.payload as Partial<AppSettings>) as Promise<ApiResponse<T>>;
+    case "settings.get": return tt.getSettings() as Promise<ApiResponse<T>>;
+    case "activity.list": {
+      const payload = request.payload as { fromUtc: string; toUtc: string };
+      return tt.listActivity(payload.fromUtc, payload.toUtc) as Promise<ApiResponse<T>>;
+    }
+    case "activity.delete": return tt.deleteActivity((request.payload as { id: string }).id) as Promise<ApiResponse<T>>;
     case "data.export": return tt.exportData((request.payload as { format: "json" | "csv" }).format) as Promise<ApiResponse<T>>;
     case "data.backup": return tt.backupData() as Promise<ApiResponse<T>>;
     case "data.restore": return tt.restoreData((request.payload as { path: string }).path) as Promise<ApiResponse<T>>;
@@ -134,9 +141,26 @@ export async function linkTaskPeriod(taskId: string, periodId: string) {
   if (!response.ok) throw new Error(response.error.message);
 }
 
+export async function listActivity(fromUtc: string, toUtc: string): Promise<ActivitySession[]> {
+  const response = await rpc<unknown>({ type: "activity.list", payload: { fromUtc, toUtc } });
+  if (!response.ok) throw new Error(response.error.message);
+  return z.array(ActivitySessionSchema).parse(response.data ?? []);
+}
+
+export async function deleteActivity(id: string) {
+  const response = await rpc({ type: "activity.delete", payload: { id } });
+  if (!response.ok) throw new Error(response.error.message);
+}
+
+/** True when running inside the desktop app, where reminders, the timer and the work log run. */
+export function hasDesktopRuntime() {
+  return Boolean(window.tt?.timer);
+}
+
 export async function updateSettings(input: Partial<AppSettings>) {
   const response = await rpc({ type: "settings.update", payload: input });
   if (!response.ok) throw new Error(response.error.message);
+  await window.tt?.settingsChanged?.().catch(() => undefined);
 }
 
 export async function exportData(format: "json" | "csv") {

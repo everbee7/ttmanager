@@ -1,6 +1,8 @@
 package store
 
 import (
+	"html"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -83,10 +85,42 @@ func taskReminderBody(priority, dueAt, content string) string {
 	if dueAt != "" {
 		lines = append(lines, "Due: "+formatReminderClock(dueAt))
 	}
-	if strings.TrimSpace(content) != "" {
-		lines = append(lines, "", strings.TrimSpace(content))
+	if text := RichTextToPlain(content); text != "" {
+		lines = append(lines, "", text)
 	}
 	return strings.Join(lines, "\n")
+}
+
+var (
+	richBreakTags = regexp.MustCompile(`(?i)<br\s*/?>|</(p|div|h[1-6]|blockquote|pre)>`)
+	richListItem  = regexp.MustCompile(`(?i)<li[^>]*>`)
+	richItemEnd   = regexp.MustCompile(`(?i)</p>\s*</li>`)
+	richCheckbox  = regexp.MustCompile(`(?i)<li[^>]*data-checked="true"[^>]*>`)
+	richUnchecked = regexp.MustCompile(`(?i)<li[^>]*data-checked="false"[^>]*>`)
+	richAnyTag    = regexp.MustCompile(`<[^>]*>`)
+	richBlankRuns = regexp.MustCompile(`\n{3,}`)
+)
+
+// RichTextToPlain turns task content (HTML from the rich text editor, or
+// older plain text) into readable plain text for alarms and exports.
+func RichTextToPlain(content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || !strings.Contains(trimmed, "<") {
+		return trimmed
+	}
+	text := richItemEnd.ReplaceAllString(trimmed, "</li>")
+	text = richCheckbox.ReplaceAllString(text, "\n[x] ")
+	text = richUnchecked.ReplaceAllString(text, "\n[ ] ")
+	text = richListItem.ReplaceAllString(text, "\n• ")
+	text = richBreakTags.ReplaceAllString(text, "\n")
+	text = richAnyTag.ReplaceAllString(text, "")
+	text = html.UnescapeString(text)
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t ")
+	}
+	text = richBlankRuns.ReplaceAllString(strings.Join(lines, "\n"), "\n\n")
+	return strings.TrimSpace(text)
 }
 
 func formatReminderClock(value string) string {

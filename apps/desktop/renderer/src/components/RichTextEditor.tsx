@@ -1,0 +1,125 @@
+import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { Placeholder } from "@tiptap/extensions";
+import { Bold, Code, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Quote, Redo2, Strikethrough, Underline, Undo2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useMemo } from "react";
+import { contentToHtml } from "@/lib/richText";
+
+type Props = {
+  value: string | null;
+  onChange: (html: string) => void;
+  placeholder?: string;
+  /** Changing this resets the editor to `value` (e.g. a different task was opened). */
+  resetKey?: string | number;
+};
+
+export function RichTextEditor({ value, onChange, placeholder, resetKey }: Props) {
+  // Only reload content when the task changes, not on every keystroke.
+  const initial = useMemo(() => contentToHtml(value), [resetKey]);
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [2, 3] },
+        link: { openOnClick: false, autolink: true, defaultProtocol: "https", protocols: ["http", "https", "mailto"] }
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({ placeholder: placeholder ?? "Write something..." })
+    ],
+    content: initial,
+    editorProps: { attributes: { class: "rich-text rich-text-editor focus:outline-none", "aria-label": "Task content", role: "textbox", "aria-multiline": "true" } },
+    onUpdate: ({ editor: current }) => onChange(current.getHTML()),
+    immediatelyRender: true
+  });
+
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) editor.commands.setContent(initial, { emitUpdate: false });
+  }, [editor, initial]);
+
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-line bg-surface focus-within:border-accent focus-within:shadow-[0_0_0_2px_hsl(var(--accent)/0.28)]">
+      {editor && <Toolbar editor={editor} />}
+      <EditorContent editor={editor} className="scroll-smooth-ui max-h-[320px] min-h-[120px] overflow-auto px-3 py-2 text-[13px] font-normal text-ink" />
+    </div>
+  );
+}
+
+function Toolbar({ editor }: { editor: Editor }) {
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      bold: current.isActive("bold"),
+      italic: current.isActive("italic"),
+      underline: current.isActive("underline"),
+      strike: current.isActive("strike"),
+      heading: current.isActive("heading", { level: 2 }),
+      bullet: current.isActive("bulletList"),
+      ordered: current.isActive("orderedList"),
+      task: current.isActive("taskList"),
+      quote: current.isActive("blockquote"),
+      code: current.isActive("codeBlock"),
+      link: current.isActive("link"),
+      canUndo: current.can().undo(),
+      canRedo: current.can().redo()
+    })
+  });
+  const chain = () => editor.chain().focus();
+  function toggleLink() {
+    if (editor.isActive("link")) {
+      chain().extendMarkRange("link").unsetLink().run();
+      return;
+    }
+    const url = window.prompt("Link URL", "https://");
+    if (!url || url === "https://") return;
+    chain().extendMarkRange("link").setLink({ href: url }).run();
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-line bg-panel/60 px-1.5 py-1" role="toolbar" aria-label="Formatting">
+      <ToolButton label="Bold (Ctrl+B)" active={active.bold} onClick={() => chain().toggleBold().run()}><Bold size={14} /></ToolButton>
+      <ToolButton label="Italic (Ctrl+I)" active={active.italic} onClick={() => chain().toggleItalic().run()}><Italic size={14} /></ToolButton>
+      <ToolButton label="Underline (Ctrl+U)" active={active.underline} onClick={() => chain().toggleUnderline().run()}><Underline size={14} /></ToolButton>
+      <ToolButton label="Strikethrough" active={active.strike} onClick={() => chain().toggleStrike().run()}><Strikethrough size={14} /></ToolButton>
+      <Divider />
+      <ToolButton label="Heading" active={active.heading} onClick={() => chain().toggleHeading({ level: 2 }).run()}><Heading2 size={14} /></ToolButton>
+      <ToolButton label="Bullet list" active={active.bullet} onClick={() => chain().toggleBulletList().run()}><List size={14} /></ToolButton>
+      <ToolButton label="Numbered list" active={active.ordered} onClick={() => chain().toggleOrderedList().run()}><ListOrdered size={14} /></ToolButton>
+      <ToolButton label="Checklist" active={active.task} onClick={() => chain().toggleTaskList().run()}><ListChecks size={14} /></ToolButton>
+      <ToolButton label="Quote" active={active.quote} onClick={() => chain().toggleBlockquote().run()}><Quote size={14} /></ToolButton>
+      <ToolButton label="Code block" active={active.code} onClick={() => chain().toggleCodeBlock().run()}><Code size={14} /></ToolButton>
+      <ToolButton label={active.link ? "Remove link" : "Add link"} active={active.link} onClick={toggleLink}><Link2 size={14} /></ToolButton>
+      <Divider />
+      <ToolButton label="Undo (Ctrl+Z)" disabled={!active.canUndo} onClick={() => chain().undo().run()}><Undo2 size={14} /></ToolButton>
+      <ToolButton label="Redo (Ctrl+Y)" disabled={!active.canRedo} onClick={() => chain().redo().run()}><Redo2 size={14} /></ToolButton>
+    </div>
+  );
+}
+
+function ToolButton({ label, active, disabled, onClick, children }: { label: string; active?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition disabled:opacity-35 ${active ? "bg-accent/20 text-accent" : "text-muted hover:bg-surface hover:text-ink"}`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Divider() {
+  return <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />;
+}
+
+/** Read-only rendering of task content (sanitized). */
+export function RichTextView({ value, className }: { value: string | null | undefined; className?: string }) {
+  const html = useMemo(() => contentToHtml(value), [value]);
+  if (!html) return null;
+  return <div className={`rich-text ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
+}

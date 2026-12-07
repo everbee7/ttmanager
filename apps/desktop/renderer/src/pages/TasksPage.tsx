@@ -1,3 +1,5 @@
+import { contentToPlain } from "@/lib/richText";
+import { RichTextView } from "@/components/RichTextEditor";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Edit3, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
@@ -331,7 +333,7 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onDr
         </span>
         <div className="min-w-0 flex-1">
           <div className={`truncate pr-7 text-[14px] font-medium leading-5 ${task.status === "completed" ? "text-muted line-through" : ""}`}>{task.title}</div>
-          <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{task.content ?? "No content added yet."}</div>
+          <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{contentToPlain(task.content) || "No content added yet."}</div>
           <div className="mt-2 flex h-[22px] min-w-0 gap-1.5 overflow-hidden">
             <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
             {type && <Badge>{type.name}</Badge>}
@@ -369,7 +371,7 @@ function TaskDetailPanel({ task, steps, taskTypes, periods, timezone, onMove, on
               <Badge>{task.status}</Badge>
             </div>
             <h3 className="break-words text-[18px] font-semibold leading-6">{task.title}</h3>
-            {task.content && <p className="scroll-smooth-ui mt-3 max-h-72 overflow-auto whitespace-pre-line break-words rounded-[10px] border border-line bg-panel p-3 text-[13px] leading-5 text-muted">{task.content}</p>}
+            {contentToPlain(task.content) && <RichTextView value={task.content} className="scroll-smooth-ui mt-3 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel p-3 text-[13px] text-muted" />}
             <label className="mt-4 block text-[13px] font-medium text-muted">
               <span className="mb-1 block">Column</span>
               <select className="input" value={stepForTask(task, steps, dayBounds(timezone))} onChange={(event) => onMove(task, event.target.value)}>
