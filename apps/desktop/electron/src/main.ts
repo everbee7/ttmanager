@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, dialog, shell, type OpenDialogOptions } from "electron";
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, shell } from "electron";
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
@@ -7,6 +7,7 @@ import { AlertWindows } from "./alerts";
 import { ActivityTracker } from "./worklog";
 import { BREAK_RESET_MS, IntervalReminderScheduler, type IntervalReminder, type PresenceSnapshot } from "./intervalReminders";
 import { CountdownTimer, type TimerState } from "./timer";
+import { DataTransfer, stripRendererPaths } from "./dataTransfer";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -537,16 +538,17 @@ async function quitApp() {
   app.quit();
 }
 
-ipcMain.handle("api:request", (_event, request: ApiRequest) => requestBackend(request));
-ipcMain.handle("dialog:chooseRestoreFile", async () => {
-  const options: OpenDialogOptions = {
-    title: "Restore TT Manager backup",
-    filters: [{ name: "TT Manager backup", extensions: ["json", "db"] }],
-    properties: ["openFile"]
-  };
-  const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
-  return result.canceled ? null : result.filePaths[0];
+const dataTransfer = new DataTransfer(() => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), requestBackend);
+
+ipcMain.handle("api:request", (_event, request: ApiRequest) => requestBackend(stripRendererPaths(request)));
+ipcMain.handle("data:export", (_event, format: "json" | "csv") => dataTransfer.save(format === "csv" ? "csv" : "json"));
+ipcMain.handle("data:backup", () => dataTransfer.save("backup"));
+ipcMain.handle("data:restore", async () => {
+  const result = await dataTransfer.restore();
+  if (result.status === "restored") void refreshSettings();
+  return result;
 });
+ipcMain.handle("data:showInFolder", (_event, filePath: string) => dataTransfer.showInFolder(filePath));
 ipcMain.on("window:minimize", () => mainWindow?.minimize());
 ipcMain.on("window:close", () => mainWindow?.hide());
 

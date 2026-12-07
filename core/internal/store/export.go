@@ -1,11 +1,13 @@
 package store
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -127,66 +129,155 @@ func (s *Store) ClearData() error {
 	return tx.Commit()
 }
 
-func (s *Store) ExportData(format, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// ExportData writes a JSON snapshot or a CSV summary. With an explicit
+// destination (chosen by the user in a save dialog) it writes exactly there;
+// otherwise it falls back to a timestamped file inside fallbackDir.
+func (s *Store) ExportData(format, destination, fallbackDir string) (string, error) {
+	if format != "csv" {
+		format = "json"
+	}
+	path, err := resolveOutputPath(destination, fallbackDir, "ttmanager-"+time.Now().Format("20060102-150405")+"."+format, "."+format)
+	if err != nil {
 		return "", err
 	}
-	stamp := time.Now().Format("20060102-150405")
-	if format == "csv" {
-		path := filepath.Join(dir, "ttmanager-"+stamp+".csv")
-		file, err := os.Create(path)
+	err = writeFileAtomically(path, func(file *os.File) error {
+		if format == "csv" {
+			return s.writeCSV(file)
+		}
+		snapshot, err := s.Snapshot()
 		if err != nil {
-			return "", err
+			return err
 		}
-		defer file.Close()
-		writer := csv.NewWriter(file)
-		defer writer.Flush()
-		_ = writer.Write([]string{"kind", "id", "title", "status", "start_or_due_utc", "end_utc"})
-		for _, task := range s.tasks() {
-			due := ""
-			if task.DueAtUTC != nil {
-				due = *task.DueAtUTC
-			}
-			_ = writer.Write([]string{"task", task.ID, task.Title, task.Status, due, ""})
-		}
-		for _, period := range s.periods() {
-			_ = writer.Write([]string{"period", period.ID, period.Title, period.Status, period.StartAtUTC, period.EndAtUTC})
-		}
-		return path, nil
-	}
-	path := filepath.Join(dir, "ttmanager-"+stamp+".json")
-	file, err := os.Create(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	snapshot, err := s.Snapshot()
-	if err != nil {
-		return "", err
-	}
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	return path, encoder.Encode(snapshot)
+		encoder := json.NewEncoder(file)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(snapshot)
+	})
+	return path, err
 }
 
-func (s *Store) BackupDatabase(dbPath, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+func (s *Store) writeCSV(file *os.File) error {
+	writer := csv.NewWriter(file)
+	if err := writer.Write([]string{"kind", "id", "title", "status", "start_or_due_utc", "end_utc", "content"}); err != nil {
+		return err
 	}
-	stamp := time.Now().Format("20060102-150405")
-	path := filepath.Join(dir, "ttmanager-backup-"+stamp+".db")
-	src, err := os.Open(dbPath)
+	for _, task := range s.tasks() {
+		due := ""
+		if task.DueAtUTC != nil {
+			due = *task.DueAtUTC
+		}
+		content := ""
+		if task.Content != nil {
+			content = RichTextToPlain(*task.Content)
+		}
+		if err := writer.Write([]string{"task", task.ID, task.Title, task.Status, due, "", content}); err != nil {
+			return err
+		}
+	}
+	for _, period := range s.periods() {
+		if err := writer.Write([]string{"period", period.ID, period.Title, period.Status, period.StartAtUTC, period.EndAtUTC, ""}); err != nil {
+			return err
+		}
+	}
+	writer.Flush()
+	return writer.Error()
+}
+
+// BackupDatabase writes a consistent copy of the live database using SQLite's
+// VACUUM INTO, which is safe while the app is running (a raw file copy can
+// capture a half-written page). Destination rules match ExportData.
+func (s *Store) BackupDatabase(destination, fallbackDir string) (string, error) {
+	path, err := resolveOutputPath(destination, fallbackDir, "ttmanager-backup-"+time.Now().Format("20060102-150405")+".db", ".db")
 	if err != nil {
 		return "", err
 	}
-	defer src.Close()
-	dst, err := os.Create(path)
+	tmp, err := tempSibling(path)
 	if err != nil {
 		return "", err
 	}
-	defer dst.Close()
-	_, err = io.Copy(dst, src)
-	return path, err
+	// VACUUM INTO refuses to overwrite, so give it a fresh name.
+	_ = os.Remove(tmp)
+	defer os.Remove(tmp)
+	if _, err := s.db.Exec(`VACUUM INTO ?`, tmp); err != nil {
+		return "", fmt.Errorf("backup failed: %w", err)
+	}
+	if err := replaceFile(tmp, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// resolveOutputPath validates a user-chosen destination, or builds a default
+// one inside fallbackDir when no destination was given.
+func resolveOutputPath(destination, fallbackDir, defaultName, wantExt string) (string, error) {
+	if strings.TrimSpace(destination) == "" {
+		if fallbackDir == "" {
+			return "", errors.New("no destination given")
+		}
+		if err := os.MkdirAll(fallbackDir, 0o755); err != nil {
+			return "", err
+		}
+		return filepath.Join(fallbackDir, defaultName), nil
+	}
+	if strings.ContainsRune(destination, 0) {
+		return "", errors.New("invalid destination")
+	}
+	clean := filepath.Clean(destination)
+	if !filepath.IsAbs(clean) {
+		return "", errors.New("destination must be an absolute path")
+	}
+	if !strings.EqualFold(filepath.Ext(clean), wantExt) {
+		return "", fmt.Errorf("destination must end in %s", wantExt)
+	}
+	info, err := os.Stat(filepath.Dir(clean))
+	if err != nil || !info.IsDir() {
+		return "", errors.New("destination folder does not exist")
+	}
+	if existing, err := os.Stat(clean); err == nil && existing.IsDir() {
+		return "", errors.New("destination is a folder")
+	}
+	return clean, nil
+}
+
+// writeFileAtomically writes to a temporary file next to path and renames it
+// into place, so a failed export never leaves a partial or corrupted file.
+func writeFileAtomically(path string, write func(*os.File) error) error {
+	tmp, err := tempSibling(path)
+	if err != nil {
+		return err
+	}
+	file, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	if err := write(file); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return replaceFile(tmp, path)
+}
+
+func tempSibling(path string) (string, error) {
+	random := make([]byte, 6)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+hex.EncodeToString(random)+".tmp"), nil
+}
+
+func replaceFile(tmp, path string) error {
+	// os.Rename replaces an existing file on Windows (MoveFileEx with REPLACE_EXISTING).
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("could not save %s: %w", filepath.Base(path), err)
+	}
+	return nil
 }
 
 func ValidateRestorePath(path string) error {

@@ -1,22 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backupData, clearData, createTaskType, deleteTaskType, exportData, getSnapshot, restoreData, updateSettings, updateTaskType } from "@/lib/api";
+import { canShowInFolder, clearData, createTaskType, deleteTaskType, getSnapshot, restoreDataFile, saveDataFile, showInFolder, updateSettings, updateTaskType } from "@/lib/api";
 import { useEffect, useState } from "react";
-import type { AppSettings, TaskType } from "@shared/contracts";
+import type { AppSettings, DataTransferResult, TaskType } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
-import { Trash2 } from "lucide-react";
+import { CheckCircle2, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Trash2, TriangleAlert, X } from "lucide-react";
 
 export function SettingsPage() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
-  const [exportPath, setExportPath] = useState("");
   const [newTypeName, setNewTypeName] = useState("");
   const save = useMutation({ mutationFn: updateSettings, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const addType = useMutation({ mutationFn: createTaskType, onSuccess: () => { setNewTypeName(""); qc.invalidateQueries({ queryKey: ["snapshot"] }); } });
   const saveType = useMutation({ mutationFn: updateTaskType, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const removeType = useMutation({ mutationFn: deleteTaskType, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
-  const exportMutation = useMutation({ mutationFn: exportData, onSuccess: setExportPath });
-  const backupMutation = useMutation({ mutationFn: backupData, onSuccess: setExportPath });
-  const restoreMutation = useMutation({ mutationFn: restoreData, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
+  const [transfer, setTransfer] = useState<{ action: DataAction; result: DataTransferResult } | null>(null);
+  const transferMutation = useMutation({
+    mutationFn: (action: DataAction) => (action === "restore" ? restoreDataFile() : saveDataFile(action)),
+    onSuccess: (result, action) => {
+      setTransfer(result.status === "canceled" ? null : { action, result });
+      if (result.status === "restored") qc.invalidateQueries();
+    },
+    onError: (error, action) => setTransfer({ action, result: { status: "error", message: error instanceof Error ? error.message : "Something went wrong." } })
+  });
   const clearMutation = useMutation({ mutationFn: clearData, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const settings = data?.settings;
   const [timeDraft, setTimeDraft] = useState<Pick<AppSettings, "defaultTimezone" | "snapIntervalMinutes" | "timeFormat">>({
@@ -106,27 +111,19 @@ export function SettingsPage() {
           {(addType.isError || saveType.isError || removeType.isError) && <p className="mt-3 text-[13px] text-urgent">Task type change failed. Check for duplicate names.</p>}
         </Panel>
         <Panel title="Data">
-          <div className="flex gap-2">
-            <button className="rounded-[10px] bg-ink px-3 py-2 text-white" onClick={() => exportMutation.mutate("json")}>Export JSON</button>
-            <button className="rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={() => exportMutation.mutate("csv")}>Export CSV</button>
-            <button className="rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={() => backupMutation.mutate()}>Backup DB</button>
+          <div className="flex flex-wrap gap-2">
+            <DataButton icon={DatabaseBackup} label="Back up" primary action="backup" mutation={transferMutation} />
+            <DataButton icon={History} label="Restore" action="restore" mutation={transferMutation} disabled={!canShowInFolder()} />
+            <DataButton icon={FileJson} label="Export JSON" action="json" mutation={transferMutation} />
+            <DataButton icon={FileSpreadsheet} label="Export CSV" action="csv" mutation={transferMutation} />
           </div>
-          <button className="mt-3 rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={async () => {
-            const path = await window.tt?.chooseRestoreFile?.();
-            if (path) restoreMutation.mutate(path);
-          }} disabled={!window.tt?.chooseRestoreFile}>Restore from backup</button>
-          <div className="mt-5 rounded-[12px] border border-urgent/30 bg-urgent/10 p-3">
-            <div className="text-[13px] font-semibold text-urgent">Format data</div>
-            <p className="mt-1 text-[12px] leading-5 text-muted">Clear all tasks, periods, reminders, history, templates, and recurrence data. Settings and task types stay available.</p>
-            <button className="mt-3 rounded-[10px] bg-urgent px-3 py-2 text-white hover:bg-urgent/90" onClick={() => {
-              if (window.confirm("Format app data?\n\nThis clears tasks, periods, reminders, history, templates, and recurrence data.")) clearMutation.mutate();
-            }}>Format data</button>
+          {transfer && <TransferStatus action={transfer.action} result={transfer.result} onDismiss={() => setTransfer(null)} />}
+          <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
+            <span className="text-[13px]">{clearMutation.isSuccess ? "Data cleared" : clearMutation.isError ? <span className="text-urgent">{(clearMutation.error as Error).message}</span> : "Format data"}</span>
+            <button className="focus-ring rounded-[10px] border border-urgent/40 px-3 py-1.5 text-[13px] text-urgent hover:bg-urgent/10" onClick={() => {
+              if (window.confirm("Delete all tasks, periods, reminders and history?\n\nSettings and task types are kept.")) clearMutation.mutate();
+            }}>Format...</button>
           </div>
-          {exportPath && <p className="mt-3 break-all text-[13px] text-muted">Exported to {exportPath}</p>}
-          {restoreMutation.isSuccess && <p className="mt-3 text-[13px] text-muted">Restore completed. A safety backup was created first.</p>}
-          {restoreMutation.isError && <p className="mt-3 text-[13px] text-urgent">{(restoreMutation.error as Error).message}</p>}
-          {clearMutation.isSuccess && <p className="mt-3 text-[13px] text-muted">Data formatted. Your app is empty now.</p>}
-          {clearMutation.isError && <p className="mt-3 text-[13px] text-urgent">{(clearMutation.error as Error).message}</p>}
         </Panel>
       </div>
     </div>
@@ -168,6 +165,50 @@ function TaskTypeRow({ type, onSave, onDelete }: { type: TaskType; onSave: (type
       <button className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-urgent hover:bg-urgent/10" onClick={() => onDelete(type.id)} aria-label={`Delete ${type.name}`}>
         <Trash2 size={15} />
       </button>
+    </div>
+  );
+}
+
+type DataAction = "backup" | "json" | "csv" | "restore";
+type TransferMutation = { isPending: boolean; variables?: DataAction; mutate: (action: DataAction) => void };
+
+const ACTION_DONE: Record<DataAction, string> = {
+  backup: "Backup saved",
+  json: "Exported",
+  csv: "Exported",
+  restore: "Restored"
+};
+
+function DataButton({ icon: Icon, label, action, primary, disabled, mutation }: { icon: typeof FileJson; label: string; action: DataAction; primary?: boolean; disabled?: boolean; mutation: TransferMutation }) {
+  const busy = mutation.isPending && mutation.variables === action;
+  return (
+    <button
+      className={`focus-ring inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] font-medium transition disabled:opacity-50 ${primary ? "bg-accent text-surface hover:opacity-90" : "border border-line hover:bg-surface"}`}
+      onClick={() => mutation.mutate(action)}
+      disabled={disabled || mutation.isPending}
+    >
+      {busy ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Icon size={15} />}
+      {label}
+    </button>
+  );
+}
+
+function TransferStatus({ action, result, onDismiss }: { action: DataAction; result: DataTransferResult; onDismiss: () => void }) {
+  if (result.status === "canceled") return null;
+  const failed = result.status === "error";
+  const file = result.status === "saved" || result.status === "restored" ? result.path : "";
+  const reveal = result.status === "saved" ? result.path : result.status === "restored" ? result.safetyBackupPath : "";
+  return (
+    <div className={`mt-3 flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] ${failed ? "bg-urgent/10" : "bg-green-500/10"}`} role={failed ? "alert" : "status"}>
+      {failed ? <TriangleAlert size={15} className="shrink-0 text-urgent" /> : <CheckCircle2 size={15} className="shrink-0 text-green-400" />}
+      <span className="shrink-0 font-medium">{failed ? "Failed" : ACTION_DONE[action]}</span>
+      <span className="min-w-0 flex-1 truncate text-muted" title={failed ? result.message : file}>{failed ? result.message : file.split(/[\\/]/).pop()}</span>
+      {reveal && canShowInFolder() && (
+        <button className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[12px] text-muted hover:bg-surface hover:text-ink" onClick={() => void showInFolder(reveal)} title={result.status === "restored" ? "Show the backup of your previous data" : reveal}>
+          <FolderOpen size={13} /> {result.status === "restored" ? "Previous data" : "Show"}
+        </button>
+      )}
+      <button className="focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-surface hover:text-ink" onClick={onDismiss} aria-label="Dismiss"><X size={13} /></button>
     </div>
   );
 }
