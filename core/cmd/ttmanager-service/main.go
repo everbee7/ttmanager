@@ -291,6 +291,47 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		writeOK(w, map[string]bool{"cleared": true}, s.ClearData())
 	case "settings.get":
 		writeOK(w, s.PublicSettings(), nil)
+	case "note.list":
+		var input struct {
+			Trashed bool `json:"trashed"`
+		}
+		if len(req.Payload) == 0 || decode(w, req.Payload, &input) {
+			data, err := s.ListNotes(input.Trashed)
+			writeOK(w, data, err)
+		}
+	case "note.get", "note.delete", "note.restore", "note.purge":
+		var input struct {
+			ID string `json:"id"`
+		}
+		if !decode(w, req.Payload, &input) {
+			return
+		}
+		switch req.Type {
+		case "note.get":
+			data, err := s.GetNote(input.ID)
+			writeOK(w, data, err)
+		case "note.delete":
+			writeOK(w, map[string]bool{"deleted": true}, s.DeleteNote(input.ID))
+		case "note.restore":
+			data, err := s.RestoreNote(input.ID)
+			writeOK(w, data, err)
+		default:
+			writeOK(w, map[string]bool{"purged": true}, s.PurgeNote(input.ID))
+		}
+	case "note.create":
+		var input store.NoteInput
+		if len(req.Payload) == 0 || decode(w, req.Payload, &input) {
+			data, err := s.CreateNote(input)
+			writeOK(w, data, err)
+		}
+	case "note.update":
+		var input store.NotePatch
+		if decode(w, req.Payload, &input) {
+			data, err := s.UpdateNote(input)
+			writeOK(w, data, err)
+		}
+	case "note.emptyTrash":
+		writeOK(w, map[string]bool{"emptied": true}, s.EmptyNoteTrash())
 	case "activity.record":
 		var input store.ActivitySession
 		if decode(w, req.Payload, &input) {
@@ -343,7 +384,7 @@ func mirrorAfterRPC(svc appService, requestType string) {
 	case "snapshot", "templates.list", "reminders.due", "settings.get", "activity.record", "activity.list", "activity.delete":
 		return
 	}
-	if strings.HasPrefix(requestType, "window.") {
+	if strings.HasPrefix(requestType, "window.") || strings.HasPrefix(requestType, "note.") {
 		return
 	}
 	snapshot, err := (*svc.store).Snapshot()
