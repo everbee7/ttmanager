@@ -1,4 +1,5 @@
 import { contentToPlain } from "@/lib/richText";
+import { RichTextView } from "@/components/RichTextEditor";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -364,9 +365,11 @@ function ReadOnlyTextBlock({ title, value, empty }: { title: string; value?: str
   return (
     <section className="mt-4 rounded-[10px] border border-line bg-panel p-3">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</div>
-      <div className={`scroll-smooth-ui mt-2 max-h-40 overflow-auto whitespace-pre-line break-words text-[13px] leading-5 ${value ? "text-ink" : "text-muted"}`}>
-        {value || empty}
-      </div>
+      {contentToPlain(value) ? (
+        <RichTextView value={value} className="scroll-smooth-ui mt-2 max-h-40 overflow-auto break-words text-[13px] leading-5 text-ink" />
+      ) : (
+        <div className="mt-2 text-[13px] leading-5 text-muted">{empty}</div>
+      )}
     </section>
   );
 }

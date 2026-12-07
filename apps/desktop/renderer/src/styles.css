@@ -117,4 +117,5 @@ button {
 .rich-text ul[data-type="taskList"] li[data-checked="true"] > div { color: hsl(var(--muted)); text-decoration: line-through; }
 .rich-text input[type="checkbox"] { accent-color: hsl(var(--accent)); width: 14px; height: 14px; }
 .rich-text-editor { min-height: 104px; }
+.rich-text-compact .rich-text-editor { min-height: 60px; }
 .rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }

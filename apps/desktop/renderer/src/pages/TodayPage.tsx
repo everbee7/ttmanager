@@ -205,7 +205,8 @@ function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { sele
             ["Status", selection.item.status],
             ["Timezone", selection.item.sourceTimezone]
           ]}
-          content={selection.item.description ?? selection.item.notes ?? "No details added yet."}
+          content={selection.item.description ?? selection.item.notes ?? ""}
+          rich
           relatedTitle="Linked tasks"
           related={linkedTasks.map((task) => `${task.priority}: ${task.title}`)}
         />
