@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -12,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"ttmanager/core/internal/store"
@@ -305,7 +305,8 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 			data, err := s.ListActivity(input.FromUTC, input.ToUTC)
 			writeOK(w, data, err)
 		}
-	case "window.info", "window.togglePin", "window.adjustOpacity", "window.reset", "window.screenshot", "window.copyText":
+	case "window.info", "window.togglePin", "window.adjustOpacity", "window.reset", "window.screenshot", "window.copyText",
+		"window.toggleClickThrough", "window.paste", "window.ocr", "window.clipboardSeq":
 		handleWindowRPC(w, req)
 	case "window.resetAll":
 		writeOK(w, map[string]int{"restored": winctl.ResetAll()}, nil)

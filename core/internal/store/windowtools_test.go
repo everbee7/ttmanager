@@ -49,3 +49,26 @@ func TestWindowToolsRejectsBadShortcuts(t *testing.T) {
 		t.Fatal("a rejected update must not change the saved shortcuts")
 	}
 }
+
+func TestWindowToolsUpgradeFillsNewTools(t *testing.T) {
+	// Settings saved before the screen tools existed: no version, old hotkeys only.
+	// One old hotkey already uses a new default (Ctrl+Alt+V).
+	old := parseWindowTools(`{"enabled":true,"opacityStep":20,"hotkeys":{"pin":"Ctrl+Alt+V","opacityUp":"Ctrl+Alt+=","opacityDown":"","copyText":"Ctrl+Alt+C","screenshot":"Ctrl+Alt+P","reset":"Ctrl+Alt+0"}}`)
+	if old.Version != windowToolsVersion || old.OpacityStep != 20 || old.Hotkeys.Pin != "Ctrl+Alt+V" || old.Hotkeys.OpacityDown != "" {
+		t.Fatalf("existing choices changed: %+v", old)
+	}
+	if old.Hotkeys.ColorPick != "Ctrl+Alt+I" || old.Hotkeys.RegionText != "Ctrl+Alt+X" || !old.HideFromCapture || !old.ClipboardHistory || old.ColorFormat != "hex" {
+		t.Fatalf("new tools did not get defaults: %+v", old)
+	}
+	if old.Hotkeys.ClipHistory != "" {
+		t.Fatalf("a default that is already taken must stay unassigned, got %q", old.Hotkeys.ClipHistory)
+	}
+
+	// Once upgraded, cleared hotkeys and switched-off options stay that way.
+	old.Hotkeys.ColorPick = ""
+	old.HideFromCapture = false
+	again := parseWindowTools(windowToolsString(old))
+	if again.Hotkeys.ColorPick != "" || again.HideFromCapture {
+		t.Fatalf("upgrade ran twice: %+v", again)
+	}
+}
