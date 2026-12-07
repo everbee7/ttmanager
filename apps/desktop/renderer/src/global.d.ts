@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { Note, NotePatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -76,6 +76,20 @@ declare global {
         close: () => void;
         onOpen: (handler: () => void) => () => void;
         onChange: (handler: () => void) => () => void;
+      };
+      notes: {
+        list: (trashed?: boolean) => Promise<Note[]>;
+        get: (id: string) => Promise<Note>;
+        create: (input: { content?: string; color?: string; sticky?: boolean }) => Promise<Note>;
+        update: (id: string, patch: NotePatch) => Promise<Note>;
+        remove: (id: string) => Promise<void>;
+        restore: (id: string) => Promise<Note>;
+        purge: (id: string) => Promise<void>;
+        emptyTrash: () => Promise<void>;
+        discardIfEmpty: (id: string) => Promise<void>;
+        closeSticky: (id: string) => Promise<void>;
+        openInApp: (id: string) => Promise<void>;
+        onChange: (handler: (change: { id?: string }) => void) => () => void;
       };
       timer: {
         get: () => Promise<TimerState>;

@@ -17,9 +17,16 @@ type Props = {
   label?: string;
   /** A shorter box, for forms with several editors. */
   compact?: boolean;
+  /**
+   * "fill" takes the whole height of its parent with no frame of its own.
+   * "sticky" does the same with a short toolbar underneath, for small note windows.
+   */
+  layout?: "boxed" | "fill" | "sticky";
+  /** Put the cursor at the end of the text when the editor appears. */
+  autoFocus?: boolean;
 };
 
-export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact }: Props) {
+export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact, layout = "boxed", autoFocus }: Props) {
   // Only reload content when the task changes, not on every keystroke.
   const initial = useMemo(() => contentToHtml(value), [resetKey]);
   const editor = useEditor({
@@ -35,12 +42,24 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
     content: initial,
     editorProps: { attributes: { class: "rich-text rich-text-editor focus:outline-none", "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" } },
     onUpdate: ({ editor: current }) => onChange(current.getHTML()),
+    autofocus: autoFocus ? "end" : false,
     immediatelyRender: true
   });
 
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.commands.setContent(initial, { emitUpdate: false });
   }, [editor, initial]);
+
+  if (layout !== "boxed") {
+    const sticky = layout === "sticky";
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {editor && !sticky && <Toolbar editor={editor} />}
+        <EditorContent editor={editor} className={`rich-text-fill scroll-smooth-ui min-h-0 flex-1 overflow-auto font-normal text-ink ${sticky ? "px-3 pb-1 pt-1 text-[13.5px]" : "px-5 py-4 text-[14px]"}`} onClick={(event) => { if (event.target === event.currentTarget) editor?.commands.focus("end"); }} />
+        {editor && sticky && <Toolbar editor={editor} basic />}
+      </div>
+    );
+  }
 
   return (
     <div className="overflow-hidden rounded-[10px] border border-line bg-surface focus-within:border-accent focus-within:shadow-[0_0_0_2px_hsl(var(--accent)/0.28)]">
@@ -50,7 +69,7 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, basic }: { editor: Editor; basic?: boolean }) {
   const active = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
@@ -79,8 +98,19 @@ function Toolbar({ editor }: { editor: Editor }) {
     if (!url || url === "https://") return;
     chain().extendMarkRange("link").setLink({ href: url }).run();
   }
+  if (basic) {
+    return (
+      <div className="note-toolbar flex shrink-0 items-center gap-0 px-1.5 py-1" role="toolbar" aria-label="Formatting">
+        <ToolButton label="Bold (Ctrl+B)" active={active.bold} onClick={() => chain().toggleBold().run()}><Bold size={14} /></ToolButton>
+        <ToolButton label="Italic (Ctrl+I)" active={active.italic} onClick={() => chain().toggleItalic().run()}><Italic size={14} /></ToolButton>
+        <ToolButton label="Strikethrough" active={active.strike} onClick={() => chain().toggleStrike().run()}><Strikethrough size={14} /></ToolButton>
+        <ToolButton label="Bullet list" active={active.bullet} onClick={() => chain().toggleBulletList().run()}><List size={14} /></ToolButton>
+        <ToolButton label="Checklist" active={active.task} onClick={() => chain().toggleTaskList().run()}><ListChecks size={14} /></ToolButton>
+      </div>
+    );
+  }
   return (
-    <div className="flex flex-wrap items-center gap-0 border-b border-line bg-panel/60 px-1 py-1" role="toolbar" aria-label="Formatting">
+    <div className="flex shrink-0 flex-wrap items-center gap-0 border-b border-line bg-panel/60 px-1 py-1" role="toolbar" aria-label="Formatting">
       <ToolButton label="Bold (Ctrl+B)" active={active.bold} onClick={() => chain().toggleBold().run()}><Bold size={14} /></ToolButton>
       <ToolButton label="Italic (Ctrl+I)" active={active.italic} onClick={() => chain().toggleItalic().run()}><Italic size={14} /></ToolButton>
       <ToolButton label="Underline (Ctrl+U)" active={active.underline} onClick={() => chain().toggleUnderline().run()}><Underline size={14} /></ToolButton>

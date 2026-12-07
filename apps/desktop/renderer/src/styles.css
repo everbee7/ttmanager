@@ -118,4 +118,11 @@ button {
 .rich-text input[type="checkbox"] { accent-color: hsl(var(--accent)); width: 14px; height: 14px; }
 .rich-text-editor { min-height: 104px; }
 .rich-text-compact .rich-text-editor { min-height: 60px; }
+.rich-text-fill .rich-text-editor { min-height: 100%; }
+/* A note on the desktop: dark ink on coloured paper, whatever the app theme. */
+.note-paper { --ink: 224 28% 14%; --muted: 224 12% 36%; --line: 224 10% 62%; --surface: 0 0% 100%; --panel: 0 0% 100%; --accent: 24 95% 38%; color: hsl(var(--ink)); }
+.note-paper .note-toolbar { opacity: 0; transition: opacity .12s; }
+.note-paper:hover .note-toolbar, .note-paper:focus-within .note-toolbar { opacity: 1; }
+.note-drag { -webkit-app-region: drag; }
+.note-drag button, .note-no-drag { -webkit-app-region: no-drag; }
 .rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }

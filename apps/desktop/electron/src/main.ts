@@ -13,6 +13,7 @@ import { ScreenOverlay } from "./screenOverlay";
 import { Stickers } from "./stickers";
 import { ClipboardHistory } from "./clipboardHistory";
 import { ColorHistory } from "./colorHistory";
+import { StickyNotes } from "./stickyNotes";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -70,10 +71,22 @@ const clipHistory = new ClipboardHistory(requestBackend, createToolWindow, {
 const colorHistory = new ColorHistory(() => app.getPath("userData"), (colors) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("colors:changed", colors);
 });
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory });
+const stickyNotes = new StickyNotes(requestBackend, createToolWindow, {
+  hideFromCapture: () => windowTools.hideFromCapture(),
+  notifyMain: (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("notes:changed", payload);
+  },
+  isMain: (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender.id === mainWindow.webContents.id),
+  openInApp: (id) => {
+    showMainWindow();
+    mainWindow?.webContents.send("app:navigate", `/notes?id=${encodeURIComponent(id)}`);
+  },
+  isQuitting: () => allowQuit
+});
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -483,6 +496,7 @@ async function loadInitialSettings() {
   for (let attempt = 0; attempt < 60 && !allowQuit; attempt++) {
     if (await refreshSettings()) {
       presenceTick();
+      void stickyNotes.restore();
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -625,6 +639,7 @@ app.on("will-quit", () => {
   screenOverlay.dispose();
   stickers.closeAll();
   clipHistory.dispose();
+  stickyNotes.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
