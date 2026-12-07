@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ReminderRuntimeStatus, Snapshot, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -44,6 +44,38 @@ declare global {
       windowTools: {
         state: () => Promise<WindowToolsState>;
         pause: (paused: boolean) => Promise<void>;
+      };
+      colors: {
+        list: () => Promise<string[]>;
+        add: (color: string) => Promise<void>;
+        remove: (color: string) => Promise<void>;
+        clear: () => Promise<void>;
+        pick: () => Promise<void>;
+        onChange: (handler: (colors: string[]) => void) => () => void;
+      };
+      overlay: {
+        ready: () => Promise<void>;
+        shown: (session: number) => void;
+        result: (session: number, result: OverlayResult) => void;
+        onFrame: (handler: (frame: OverlayFrame) => void) => () => void;
+        onClear: (handler: () => void) => () => void;
+      };
+      sticker: {
+        get: () => Promise<StickerInfo | null>;
+        drag: (phase: "start" | "move" | "end") => void;
+        zoom: (steps: number) => void;
+        opacity: (steps: number) => void;
+        menu: () => void;
+        close: () => void;
+      };
+      clips: {
+        list: () => Promise<ClipEntry[]>;
+        choose: (id: string) => Promise<void>;
+        remove: (id: string) => void;
+        clear: () => void;
+        close: () => void;
+        onOpen: (handler: () => void) => () => void;
+        onChange: (handler: () => void) => () => void;
       };
       timer: {
         get: () => Promise<TimerState>;
