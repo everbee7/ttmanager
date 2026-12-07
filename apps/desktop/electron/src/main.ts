@@ -315,7 +315,6 @@ function showAlarm(event: ReminderEvent) {
     title: event.title || "TT Manager alarm",
     body: event.body || "A scheduled reminder is due.",
     meta: dueText,
-    status: "Waiting for confirmation",
     closable: false,
     actions: [
       { id: "ack", label: "Ah got it", tone: "primary" },
@@ -350,15 +349,14 @@ function showIntervalReminder(reminder: IntervalReminder) {
     eyebrow: "TT Manager Reminder",
     kind: `Every ${formatMinutes(reminder.intervalMinutes)}`,
     title: reminder.title,
-    body: reminder.message || " ",
+    body: reminder.message,
     meta: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
-    status: reminder.onlyWhenActive ? "Counts active time only" : "",
     mark: "↻",
     closable: true,
     actions: [
       { id: "done", label: "Done", tone: "primary" },
       { id: "snooze", label: "Snooze 5 min", tone: "secondary" },
-      { id: "open", label: "Reminder settings", tone: "secondary" }
+      { id: "open", label: "Settings", tone: "secondary" }
     ]
   }, (action) => {
     if (action === "open") {
@@ -378,9 +376,9 @@ function showTimerFinished(state: TimerState) {
   alerts.show({
     key,
     eyebrow: "TT Manager Timer",
-    kind: "Timer finished",
+    kind: `${formatDuration(state.durationMs)} timer`,
     title: state.label || "Time is up",
-    body: `Your ${formatDuration(state.durationMs)} timer has finished.`,
+    body: "",
     meta: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
     mark: "⏱",
     closable: true,

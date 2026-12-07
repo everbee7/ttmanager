@@ -46,11 +46,10 @@ export function StepManager({ open, steps, taskCounts, saving, error, onOpenChan
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-60px)] w-[640px] max-w-[calc(100vw-40px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
+        <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-60px)] w-[640px] max-w-[calc(100vw-40px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <div>
               <Dialog.Title className="text-[17px] font-semibold">Board columns</Dialog.Title>
-              <Dialog.Description className="text-[12px] text-muted">Create, rename, recolor, reorder, hide or delete any column. Deleting a column never deletes its tasks.</Dialog.Description>
             </div>
             <Dialog.Close className="focus-ring rounded-[10px] p-2 hover:bg-surface" aria-label="Close"><X size={16} /></Dialog.Close>
           </div>

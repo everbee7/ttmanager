@@ -124,7 +124,7 @@ export function TodayPage() {
               {todayPeriods.map((period) => (
                 <PeriodRow key={period.id} period={period} timezone={timezone} active={active?.id === period.id} selected={liveContext?.type === "period" && liveContext.item.id === period.id} onClick={() => setSelectedContext({ type: "period", item: period })} />
               ))}
-              {!todayPeriods.length && <Empty>No time periods today. Plan your day by adding your first time block.</Empty>}
+              {!todayPeriods.length && <Empty>No periods today</Empty>}
             </div>
           </Panel>
         </div>
@@ -182,7 +182,7 @@ function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { sele
     <aside className="scroll-smooth-ui min-h-0 overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">
       <h2 className="text-[16px] font-semibold">Context</h2>
       {!selection ? (
-        <p className="mt-2 text-[13px] text-muted">Select a task or timeline item to inspect full details.</p>
+        <p className="mt-2 text-[13px] text-muted">Nothing selected</p>
       ) : selection.type === "task" ? (
         <DetailCard
           title={selection.item.title}

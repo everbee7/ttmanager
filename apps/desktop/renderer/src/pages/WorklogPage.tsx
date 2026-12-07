@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Lock, Moon, Power, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorklogStatus } from "@shared/contracts";
 import { deleteActivity, getSnapshot, hasDesktopRuntime, listActivity, updateSettings } from "@/lib/api";
 import { formatZoned, zonedNow } from "@/lib/datetime";
 import { buildDays, clip, dailyTotals, hourScale, mergeIntervals, totalMs, type DayBucket, type Interval } from "@/lib/worklog";
-import { DesktopOnlyNotice, Panel, ToggleRow, formatHours } from "@/components/ui";
+import { DesktopOnlyNotice, OptionsPopover, PageHeader, Panel, SwitchRow, formatHours } from "@/components/ui";
 
 const RANGES = [7, 14, 30] as const;
 const IDLE_OPTIONS = [3, 5, 10, 15, 20, 30];
@@ -36,10 +36,10 @@ export function WorklogPage() {
       window.tt?.worklog.status().then((next) => { if (alive) setStatus(next); }).catch(() => undefined);
     };
     load();
-    const timer = window.setInterval(load, 5000);
+    const handle = window.setInterval(load, 5000);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      window.clearInterval(handle);
     };
   }, [desktop]);
 
@@ -51,48 +51,44 @@ export function WorklogPage() {
   const selected = totals.find((day) => day.key === selectedKey) ?? today;
   const rangeTotal = totals.reduce((sum, day) => sum + day.totalMs, 0);
   const workedDays = totals.filter((day) => day.totalMs >= 60_000).length;
+  const trackingOn = settings?.activityTrackingEnabled !== false;
 
   return (
     <div className="h-full overflow-auto p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] font-semibold">Work log</h1>
-          <p className="mt-1 text-[13px] text-muted">Hours you actively worked on this PC. Locked, asleep, and idle time ({settings?.activityIdleMinutes ?? 10}+ minutes without input) is not counted.</p>
-        </div>
-        <div className="flex shrink-0 rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label="Date range">
+      <PageHeader title="Work log">
+        <div className="flex rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label="Range">
           {RANGES.map((value) => (
             <button key={value} className={`focus-ring rounded-[8px] px-3 py-1.5 text-[13px] ${range === value ? "bg-accent font-semibold text-surface" : "text-muted hover:text-ink"}`} aria-pressed={range === value} onClick={() => { setRange(value); setSelectedKey(null); }}>
-              {value} days
+              {value}d
             </button>
           ))}
         </div>
-      </div>
+        <OptionsPopover label="Tracking options">
+          <SwitchRow label="Track work time" checked={trackingOn} onChange={(value) => saveSettings.mutate({ activityTrackingEnabled: value })} />
+          <label className="flex items-center justify-between gap-4 py-1.5 text-[13px]">
+            <span>Idle after</span>
+            <select className="input w-[110px] py-1" value={settings?.activityIdleMinutes ?? 10} onChange={(event) => saveSettings.mutate({ activityIdleMinutes: Number(event.target.value) })}>
+              {IDLE_OPTIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+            </select>
+          </label>
+        </OptionsPopover>
+      </PageHeader>
 
-      {!desktop && <div className="mt-4"><DesktopOnlyNotice feature="Work tracking" /></div>}
+      {!desktop && <DesktopOnlyNotice />}
 
-      <div className="mt-5 grid grid-cols-4 gap-3">
-        <LiveTile status={status} desktop={desktop} timezone={timezone} />
+      <div className="grid grid-cols-4 gap-3">
+        <LiveTile status={desktop ? status : null} trackingOn={trackingOn} timezone={timezone} />
         <StatTile label="Today" value={formatHours(today.totalMs)} />
         <StatTile label={`Last ${range} days`} value={formatHours(rangeTotal)} />
-        <StatTile label="Average per worked day" value={workedDays ? formatHours(rangeTotal / workedDays) : "0m"} hint={`${workedDays} day${workedDays === 1 ? "" : "s"} with activity`} />
+        <StatTile label="Daily average" value={workedDays ? formatHours(rangeTotal / workedDays) : "–"} />
       </div>
 
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_300px] gap-4">
-        <Panel title="Hours per day" description="Click a bar to see that day's sessions.">
-          {sessionsQuery.isLoading ? <div className="h-[240px] animate-pulse rounded-[10px] bg-surface" /> : <DailyChart totals={totals} selectedKey={selected.key} onSelect={setSelectedKey} />}
-          {sessionsQuery.error && <p className="mt-2 text-[12px] text-urgent">Couldn't load the work log: {sessionsQuery.error.message}</p>}
-        </Panel>
-        <Panel title="Tracking">
-          <ToggleRow label="Log working hours" hint="Runs in the background while TT Manager is open (including in the tray)." checked={settings?.activityTrackingEnabled !== false} onChange={(value) => saveSettings.mutate({ activityTrackingEnabled: value })} />
-          <label className="block text-[13px] text-muted" htmlFor="idle-minutes">Stop counting after no input for</label>
-          <select id="idle-minutes" className="input mt-1" value={settings?.activityIdleMinutes ?? 10} onChange={(event) => saveSettings.mutate({ activityIdleMinutes: Number(event.target.value) })}>
-            {IDLE_OPTIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
-          </select>
-          <p className="mt-2 text-[12px] leading-5 text-muted">When you come back, the idle stretch is left out: the session ends at your last keyboard or mouse input.</p>
-        </Panel>
-      </div>
+      <Panel className="mt-4" title="Hours per day">
+        {sessionsQuery.isLoading ? <div className="h-[240px] animate-pulse rounded-[10px] bg-surface" /> : <DailyChart totals={totals} selectedKey={selected.key} onSelect={setSelectedKey} />}
+        {sessionsQuery.error && <p className="mt-2 text-[12px] text-urgent">{sessionsQuery.error.message}</p>}
+      </Panel>
 
-      <Panel className="mt-4" title={formatZoned(new Date(selected.startMs), timezone, "EEEE, MMM d")} description={`${formatHours(selected.totalMs)} active`}>
+      <Panel className="mt-4" title={formatZoned(new Date(selected.startMs), timezone, "EEEE, MMM d")} actions={<span className="text-[13px] font-semibold tabular-nums">{formatHours(selected.totalMs)}</span>}>
         <DayTimeline day={selected} intervals={mergeIntervals(intervals)} timezone={timezone} />
         <SessionList day={selected} saved={saved} timezone={timezone} onDelete={(id) => remove.mutate(id)} deleting={remove.isPending} />
       </Panel>
@@ -100,31 +96,31 @@ export function WorklogPage() {
   );
 }
 
-function LiveTile({ status, desktop, timezone }: { status: WorklogStatus | null; desktop: boolean; timezone: string }) {
-  const state = desktop ? status?.state ?? "off" : "off";
-  const config = {
-    active: { label: "Working", icon: Activity, tone: "text-green-400", hint: status?.sessionStartUtc ? `Since ${formatZoned(status.sessionStartUtc, timezone, "h:mm a")}` : "Session starting" },
-    idle: { label: "Idle", icon: Moon, tone: "text-current", hint: "No input recently, not counting" },
-    locked: { label: "Locked", icon: Lock, tone: "text-muted", hint: "Screen locked, not counting" },
-    off: { label: desktop ? "Tracking off" : "Not tracking", icon: Power, tone: "text-muted", hint: desktop ? "Turn on logging to start" : "Desktop app only" }
+function LiveTile({ status, trackingOn, timezone }: { status: WorklogStatus | null; trackingOn: boolean; timezone: string }) {
+  const state = !trackingOn || !status ? "off" : status.state;
+  const view = {
+    active: { label: "Working", dot: "bg-green-400", detail: status?.sessionStartUtc ? `since ${formatZoned(status.sessionStartUtc, timezone, "h:mm a")}` : "" },
+    idle: { label: "Idle", dot: "bg-current", detail: "" },
+    locked: { label: "Locked", dot: "bg-muted", detail: "" },
+    off: { label: "Off", dot: "bg-line", detail: "" }
   }[state];
   return (
     <div className="rounded-[14px] border border-line bg-panel p-4 shadow-panel">
-      <div className="text-[12px] text-muted">Right now</div>
-      <div className={`mt-1 flex items-center gap-2 text-[20px] font-semibold ${config.tone}`}>
-        <config.icon size={18} /> <span>{config.label}</span>
+      <div className="text-[12px] text-muted">Now</div>
+      <div className="mt-1 flex items-center gap-2 text-[24px] font-semibold leading-8">
+        <span className={`h-2.5 w-2.5 rounded-full ${view.dot} ${state === "active" ? "animate-pulse" : ""}`} aria-hidden="true" />
+        {view.label}
       </div>
-      <div className="mt-1 text-[12px] text-muted">{config.hint}</div>
+      {view.detail && <div className="text-[12px] text-muted">{view.detail}</div>}
     </div>
   );
 }
 
-function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function StatTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-[14px] border border-line bg-panel p-4 shadow-panel">
       <div className="text-[12px] text-muted">{label}</div>
       <div className="mt-1 text-[24px] font-semibold tabular-nums leading-8">{value}</div>
-      {hint && <div className="text-[12px] text-muted">{hint}</div>}
     </div>
   );
 }
@@ -208,7 +204,7 @@ function DailyChart({ totals, selectedKey, onSelect }: { totals: Array<DayBucket
         </div>
       )}
       <details className="mt-2 text-[12px] text-muted">
-        <summary className="cursor-pointer select-none hover:text-ink">Show as table</summary>
+        <summary className="cursor-pointer select-none hover:text-ink">Table</summary>
         <table className="mt-2 w-full max-w-sm text-left">
           <thead><tr><th className="py-1 font-medium">Day</th><th className="py-1 text-right font-medium">Active</th></tr></thead>
           <tbody>
@@ -257,10 +253,9 @@ function DayTimeline({ day, intervals, timezone }: { day: DayBucket; intervals: 
 
 function SessionList({ day, saved, timezone, onDelete, deleting }: { day: DayBucket; saved: Interval[]; timezone: string; onDelete: (id: string) => void; deleting: boolean }) {
   const sessions = saved.filter((item) => item.endMs > day.startMs && item.startMs < day.endMs).sort((a, b) => b.startMs - a.startMs);
-  if (!sessions.length) return <p className="mt-4 text-[13px] text-muted">No logged activity on this day.</p>;
+  if (!sessions.length) return <p className="mt-4 text-[13px] text-muted">No activity</p>;
   return (
     <div className="mt-4">
-      <h3 className="mb-2 text-[12px] font-semibold uppercase text-muted">Sessions</h3>
       <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
         {sessions.map((session) => {
           const visible = clip([session], day.startMs, day.endMs);
@@ -270,7 +265,7 @@ function SessionList({ day, saved, timezone, onDelete, deleting }: { day: DayBuc
                 <div className="tabular-nums text-ink">{formatZoned(new Date(session.startMs), timezone, "h:mm a")} - {formatZoned(new Date(session.endMs), timezone, "h:mm a")}</div>
                 <div className="text-[12px] text-muted">{formatHours(totalMs(visible))}</div>
               </div>
-              <button className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted opacity-0 transition hover:bg-urgent/10 hover:text-urgent focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-40" disabled={deleting} onClick={() => { if (session.id && window.confirm("Remove this session from the work log?")) onDelete(session.id); }} aria-label="Remove session" title="Remove session">
+              <button className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted opacity-0 transition hover:bg-urgent/10 hover:text-urgent focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-40" disabled={deleting} onClick={() => { if (session.id && window.confirm("Delete this session?")) onDelete(session.id); }} aria-label="Remove session" title="Remove session">
                 <Trash2 size={14} />
               </button>
             </div>

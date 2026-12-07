@@ -1,16 +1,25 @@
-import { MonitorSmartphone } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { MonitorX, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Panel({ title, description, actions, children, className }: { title: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="mb-5 flex min-h-10 items-center justify-between gap-4">
+      <h1 className="text-[26px] font-semibold">{title}</h1>
+      {children && <div className="flex items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+export function Panel({ title, actions, children, className }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-[14px] border border-line bg-panel p-4 shadow-panel ${className ?? ""}`}>
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[16px] font-semibold">{title}</h2>
-          {description && <p className="mt-0.5 text-[12px] text-muted">{description}</p>}
+      {(title || actions) && (
+        <div className="mb-3 flex items-center justify-between gap-3">
+          {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
+          {actions}
         </div>
-        {actions}
-      </div>
+      )}
       {children}
     </section>
   );
@@ -23,6 +32,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      title={label}
       disabled={disabled}
       className={`focus-ring relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50 ${checked ? "border-accent bg-accent" : "border-line bg-panel"}`}
       onClick={() => onChange(!checked)}
@@ -32,26 +42,38 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-export function ToggleRow({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+/** A labelled switch on one line. */
+export function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3 rounded-[12px] border border-line bg-surface px-3 py-2">
-      <div className="min-w-0">
-        <div className="text-[14px]">{label}</div>
-        {hint && <div className="text-[12px] text-muted">{hint}</div>}
-      </div>
-      <Switch label={label} checked={checked} onChange={onChange} disabled={disabled} />
+    <div className="flex items-center justify-between gap-4 py-1.5 text-[13px]">
+      <span>{label}</span>
+      <Switch label={label} checked={checked} onChange={onChange} />
     </div>
   );
 }
 
-export function DesktopOnlyNotice({ feature }: { feature: string }) {
+/** Gear button that opens a small panel of page options. */
+export function OptionsPopover({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 rounded-[12px] border border-current/30 bg-current/10 p-3 text-[13px]">
-      <MonitorSmartphone size={16} className="mt-0.5 shrink-0 text-current" />
-      <div>
-        <div className="font-medium text-ink">{feature} runs in the desktop app</div>
-        <div className="text-muted">You're viewing the browser development build. Settings save here, but {feature.toLowerCase()} only runs in the installed TT Manager app.</div>
-      </div>
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-line text-muted hover:bg-surface hover:text-ink" aria-label={label} title={label}>
+          <Settings2 size={16} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={6} className="z-50 w-[260px] rounded-[12px] border border-line bg-panel p-3 shadow-panel">
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function DesktopOnlyNotice() {
+  return (
+    <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-muted">
+      <MonitorX size={15} className="shrink-0" /> Desktop app only
     </div>
   );
 }
