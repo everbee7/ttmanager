@@ -126,3 +126,45 @@ button {
 .note-drag { -webkit-app-region: drag; }
 .note-drag button, .note-no-drag { -webkit-app-region: no-drag; }
 .rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }
+
+/* Motion. Short and quiet: things arrive, settle and leave instead of popping. */
+@keyframes ui-fade { from { opacity: 0; } }
+@keyframes ui-fade-out { to { opacity: 0; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ui-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); } }
+@keyframes ui-pop-out { to { opacity: 0; transform: translate(-50%, -49%) scale(0.98); } }
+@keyframes ui-slide-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes ui-slide-out { to { opacity: 0; transform: translateX(24px); } }
+@keyframes ui-shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+@keyframes ui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes ui-pulse-dot { 50% { box-shadow: 0 0 0 5px hsl(var(--current) / 0); } }
+
+.anim-fade { animation: ui-fade 0.18s ease-out; }
+.anim-rise { animation: ui-rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-shake { animation: ui-shake 0.32s ease-in-out; }
+.anim-spin { animation: ui-spin 0.7s linear infinite; }
+.anim-overlay[data-state="open"] { animation: ui-fade 0.16s ease-out; }
+.anim-overlay[data-state="closed"] { animation: ui-fade-out 0.12s ease-in forwards; }
+/* Centred dialogs keep their translate(-50%, -50%) while they scale in. */
+.anim-dialog[data-state="open"] { animation: ui-pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-dialog[data-state="closed"] { animation: ui-pop-out 0.12s ease-in forwards; }
+.anim-panel[data-state="open"] { animation: ui-slide-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-panel[data-state="closed"] { animation: ui-slide-out 0.14s ease-in forwards; }
+.anim-menu[data-state="open"] { animation: ui-fade 0.1s ease-out; }
+.skeleton {
+  border-radius: 10px;
+  background: linear-gradient(90deg, hsl(var(--line) / 0.35) 25%, hsl(var(--line) / 0.7) 37%, hsl(var(--line) / 0.35) 63%);
+  background-size: 400% 100%;
+  animation: ui-shimmer 1.4s ease infinite;
+}
+.now-dot { box-shadow: 0 0 0 0 hsl(var(--current) / 0.55); animation: ui-pulse-dot 2s ease-out infinite; }
+.input[aria-invalid="true"] { border-color: hsl(var(--urgent)); box-shadow: 0 0 0 2px hsl(var(--urgent) / 0.22); }
+.input:disabled { opacity: 0.6; }
+.input { transition: border-color 0.12s, box-shadow 0.12s; }
+/* Period blocks glide to their new place; while being dragged they follow the pointer exactly. */
+.period-block { transition: top 0.16s ease, height 0.16s ease, left 0.16s ease, width 0.16s ease, box-shadow 0.15s ease, opacity 0.15s ease; }
+.period-block[data-dragging="true"] { transition: box-shadow 0.15s ease; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
