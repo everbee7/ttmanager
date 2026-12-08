@@ -7,6 +7,10 @@ import { useEffect, useMemo, useState } from "react";
 import Fuse from "fuse.js";
 import { completeTask, createTask, deleteTask, getSnapshot, updateSettings, updateTask } from "@/lib/api";
 import { TaskEditor } from "@/components/TaskEditor";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadError, SidePanel, SidePanelToggle } from "@/components/ui";
+import { messageOf, toast } from "@/lib/toast";
+import { useUiStore } from "@/store/uiStore";
 import { StepManager } from "@/components/StepManager";
 import { DEFAULT_BOARD_STEPS, type BoardStep, type Snapshot, type Task, type TaskType, type TimePeriod } from "@shared/contracts";
 import { useSearchParams } from "react-router-dom";
@@ -30,7 +34,12 @@ export function TasksPage() {
   const [boardOrder, setBoardOrder] = useState<BoardOrder>({});
   const [editorOpen, setEditorOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+  const [pendingDelete, setPendingDelete] = useState<Task | null>(null);
+  // Where a task was just dropped, until the service has confirmed the move.
+  const [movedTo, setMovedTo] = useState<Record<string, string>>({});
+  const panelOpen = useUiStore((state) => state.sidePanels.tasks);
+  const setSidePanel = useUiStore((state) => state.setSidePanel);
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
   const tasks = data?.tasks ?? [];
   const taskTypes = data?.taskTypes ?? [];
   const periods = data?.periods ?? [];
@@ -43,7 +52,7 @@ export function TasksPage() {
   const [addingStep, setAddingStep] = useState(false);
   const [draggingStepID, setDraggingStepID] = useState<string | null>(null);
   const visible = useMemo(() => filterTasks(tasks, query), [query, tasks]);
-  const columns = useMemo(() => buildColumns(visible, steps, boardOrder, timezone), [visible, steps, boardOrder, timezone]);
+  const columns = useMemo(() => buildColumns(visible, steps, boardOrder, timezone, movedTo), [visible, steps, boardOrder, timezone, movedTo]);
   const taskCountsByStep = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const task of tasks) if (task.stepId) counts[task.stepId] = (counts[task.stepId] ?? 0) + 1;
@@ -59,15 +68,33 @@ export function TasksPage() {
     return counts;
   }, [tasks, steps, timezone]);
   const selectedTask = selected ? tasks.find((task) => task.id === selected.id) ?? null : visible[0] ?? null;
-  const move = useMutation({ mutationFn: ({ task, columnID }: { task: Task; columnID: string }) => moveTaskToColumn(task, columnID, steps, timezone), onSettled: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
-  const unlinkPeriod = useMutation({ mutationFn: ({ task, periodID }: { task: Task; periodID: string }) => updateTaskPayload(task, { linkedPeriodIds: task.linkedPeriodIds.filter((id) => id !== periodID) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
+  const move = useMutation({
+    mutationFn: ({ task, columnID }: { task: Task; columnID: string }) => moveTaskToColumn(task, columnID, steps, timezone),
+    // The card sits in its new column straight away; a refused move puts it back.
+    onMutate: ({ task, columnID }) => setMovedTo((current) => ({ ...current, [task.id]: columnID })),
+    onError: (failure) => toast(messageOf(failure), "error"),
+    onSettled: async (_result, _failure, { task }) => {
+      await qc.invalidateQueries({ queryKey: ["snapshot"] });
+      setMovedTo((current) => {
+        const { [task.id]: _done, ...rest } = current;
+        return rest;
+      });
+    }
+  });
+  const unlinkPeriod = useMutation({
+    mutationFn: ({ task, periodID }: { task: Task; periodID: string }) => updateTaskPayload(task, { linkedPeriodIds: task.linkedPeriodIds.filter((id) => id !== periodID) }),
+    onError: (failure) => toast(messageOf(failure), "error"),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["snapshot"] })
+  });
   const save = useMutation({
     mutationFn: (payload: TaskSavePayload) => payload.id ? updateTask({ ...payload, id: payload.id }) : createTask({ ...payload, stepId: newTaskStepID }),
-    onSuccess: () => {
+    onSuccess: async (_result, payload) => {
+      // Wait for the board to have the task before the dialog leaves, so nothing flickers.
+      await qc.invalidateQueries({ queryKey: ["snapshot"] });
       setEditorOpen(false);
       setEditing(null);
       setNewTaskStepID(null);
-      qc.invalidateQueries({ queryKey: ["snapshot"] });
+      toast(payload.id ? "Saved" : "Task added");
     }
   });
   const saveSteps = useMutation({
@@ -117,6 +144,7 @@ export function TasksPage() {
     if (next.some((step, index) => step.id !== steps[index].id)) saveSteps.mutate(next);
   }
   function openNewTask(stepID: string | null) {
+    save.reset();
     setEditing(null);
     setNewTaskStepID(stepID);
     setEditorOpen(true);
@@ -132,13 +160,20 @@ export function TasksPage() {
       qc.setQueryData<Snapshot>(["snapshot"], (current) => current ? { ...current, tasks: current.tasks.filter((task) => task.id !== id) } : current);
       return { previous };
     },
-    onError: (_error, _id, context) => {
+    onSuccess: () => toast("Task deleted"),
+    onError: (failure, _id, context) => {
       if (context?.previous) qc.setQueryData(["snapshot"], context.previous);
+      toast(messageOf(failure), "error");
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["snapshot"] });
     }
   });
+  function openEditor(task: Task) {
+    save.reset();
+    setEditing(task);
+    setEditorOpen(true);
+  }
   useEffect(() => {
     if (selected && !tasks.some((task) => task.id === selected.id)) setSelected(null);
   }, [selected, tasks]);
@@ -158,20 +193,27 @@ export function TasksPage() {
   }
 
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)_360px] gap-4 p-5">
-      <section className="flex min-w-0 flex-col rounded-[14px] border border-line bg-panel p-4 shadow-panel">
+    <div className="flex h-full min-h-0 p-5">
+      <section className="flex min-w-0 flex-1 flex-col rounded-[14px] border border-line bg-panel p-4 shadow-panel">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-[24px] font-semibold">Task board</h1>
-            <p className="text-[13px] text-muted">{visible.length} tasks</p>
+            <p className="text-[13px] text-muted">{data ? `${visible.length} task${visible.length === 1 ? "" : "s"}` : "\u00a0"}</p>
           </div>
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-3 py-2 text-muted"><Search size={15} /><input value={query} onChange={(e) => setQuery(e.target.value)} className="w-56 bg-transparent outline-none" placeholder="Search tasks" /></div>
+            <div className="flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-3 py-2 text-muted transition focus-within:border-accent"><Search size={15} className="shrink-0" /><input value={query} onChange={(e) => setQuery(e.target.value)} className="w-44 min-w-0 bg-transparent text-ink outline-none" placeholder="Search tasks" aria-label="Search tasks" />{query && <button className="focus-ring -mr-1 rounded p-0.5 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear search"><X size={14} /></button>}</div>
             <button className="focus-ring inline-flex shrink-0 items-center gap-2 rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={() => { saveSteps.reset(); setStepManagerOpen(true); }}><SlidersHorizontal size={15} /> Columns</button>
+            <button className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-accent px-3 py-2 font-semibold text-surface hover:brightness-110" onClick={() => openNewTask(null)}><Plus size={16} /> Add task</button>
+            <SidePanelToggle open={panelOpen} onChange={(open) => setSidePanel("tasks", open)} />
           </div>
         </div>
         <div className="scroll-smooth-ui min-h-0 flex-1 overflow-auto pb-2 pr-1">
-          <div className="flex h-full min-w-max gap-3">
+          {isError && !data ? (
+            <LoadError title="The tasks could not be loaded" message={messageOf(error)} retrying={isFetching} onRetry={() => void refetch()} />
+          ) : isLoading || !data ? (
+            <BoardSkeleton />
+          ) : (
+          <div className="anim-fade flex h-full min-w-max gap-3">
             {columns.map((column, columnIndex) => (
               <section
                 key={column.id}
@@ -247,11 +289,11 @@ export function TasksPage() {
                   {column.tasks.map((task, index) => (
                     <div key={task.id}>
                       <DropGap active={dropTarget?.columnID === column.id && dropTarget.index === index} />
-                      <TaskCard task={task} selected={selectedTask?.id === task.id} taskTypes={taskTypes} periods={periods} timezone={timezone} onSelect={() => setSelected(task)} onDropAt={(taskID, targetIndex) => { dropTask(taskID, column.id, targetIndex); setDropTarget(null); }} onDragOverAt={(targetIndex) => setDropTarget({ columnID: column.id, index: targetIndex })} index={index} onDragStart={(event) => { event.dataTransfer.setData("text/plain", task.id); event.dataTransfer.effectAllowed = "move"; setDraggingID(task.id); }} onDragEnd={() => { setDraggingID(null); setDropTarget(null); }} />
+                      <TaskCard task={task} selected={selectedTask?.id === task.id} taskTypes={taskTypes} periods={periods} timezone={timezone} onSelect={() => setSelected(task)} onOpen={() => openEditor(task)} onDropAt={(taskID, targetIndex) => { dropTask(taskID, column.id, targetIndex); setDropTarget(null); }} onDragOverAt={(targetIndex) => setDropTarget({ columnID: column.id, index: targetIndex })} index={index} onDragStart={(event) => { event.dataTransfer.setData("text/plain", task.id); event.dataTransfer.effectAllowed = "move"; setDraggingID(task.id); }} onDragEnd={() => { setDraggingID(null); setDropTarget(null); }} />
                     </div>
                   ))}
                   <DropGap active={dropTarget?.columnID === column.id && dropTarget.index === column.tasks.length} />
-                  {!column.tasks.length && <div className="rounded-[10px] border border-dashed border-line p-3 text-[13px] text-muted">Empty</div>}
+                  {!column.tasks.length && <div className="rounded-[10px] border border-dashed border-line p-3 text-center text-[13px] text-muted">{query ? "No matches" : "Empty"}</div>}
                 </div>
               </section>
             ))}
@@ -276,19 +318,29 @@ export function TasksPage() {
                   <Plus size={15} /> Add column
                 </button>
               )}
-              {saveSteps.error && <p className="mt-2 text-[12px] text-urgent">{saveSteps.error.message}</p>}
+              {saveSteps.error && <p className="anim-rise mt-2 text-[12px] text-urgent" role="alert">{messageOf(saveSteps.error)}</p>}
             </section>
           </div>
+          )}
         </div>
       </section>
-      <TaskDetailPanel task={selectedTask} steps={steps} taskTypes={taskTypes} periods={periods} timezone={timezone} onMove={(task, columnID) => move.mutate({ task, columnID })} onUnlinkPeriod={(task, periodID) => unlinkPeriod.mutate({ task, periodID })} onEdit={(task) => { setEditing(task); setEditorOpen(true); }} onNew={() => openNewTask(null)} onDelete={(task) => remove.mutate(task.id)} />
-      <TaskEditor open={editorOpen} task={editing} taskTypes={taskTypes} periods={periods} defaultTimezone={timezone} onOpenChange={(open) => { setEditorOpen(open); if (!open) setNewTaskStepID(null); }} onSave={(payload) => save.mutate(payload)} onDelete={(id) => remove.mutate(id)} />
+      <SidePanel open={panelOpen} label="Task details">
+        <TaskDetailPanel task={selectedTask} loading={!data} steps={steps} taskTypes={taskTypes} periods={periods} timezone={timezone} onMove={(task, columnID) => move.mutate({ task, columnID })} onUnlinkPeriod={(task, periodID) => unlinkPeriod.mutate({ task, periodID })} onEdit={openEditor} onDelete={setPendingDelete} onClose={() => setSidePanel("tasks", false)} />
+      </SidePanel>
+      <TaskEditor open={editorOpen} task={editing} taskTypes={taskTypes} periods={periods} defaultTimezone={timezone} saving={save.isPending} saveError={save.isError ? messageOf(save.error) : ""} onOpenChange={(open) => { setEditorOpen(open); if (!open) setNewTaskStepID(null); }} onSave={(payload) => save.mutate(payload)} onDelete={(id) => remove.mutate(id)} />
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete this task?"
+        detail={pendingDelete?.title}
+        choices={[{ label: "Delete", tone: "danger", onPick: () => { if (pendingDelete) remove.mutate(pendingDelete.id); setPendingDelete(null); } }]}
+        onCancel={() => setPendingDelete(null)}
+      />
       <StepManager open={stepManagerOpen} steps={steps} taskCounts={taskCountsByStep} saving={saveSteps.isPending} error={saveSteps.error?.message ?? null} onOpenChange={setStepManagerOpen} onSave={(next) => saveSteps.mutate(next)} />
     </div>
   );
 }
 
-function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onDropAt, onDragOverAt, index, onDragStart, onDragEnd }: { task: Task; selected: boolean; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onSelect: () => void; onDropAt: (taskID: string, targetIndex: number) => void; onDragOverAt: (targetIndex: number) => void; index: number; onDragStart: (event: DragEvent<HTMLDivElement>) => void; onDragEnd: () => void }) {
+function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOpen, onDropAt, onDragOverAt, index, onDragStart, onDragEnd }: { task: Task; selected: boolean; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onSelect: () => void; onOpen: () => void; onDropAt: (taskID: string, targetIndex: number) => void; onDragOverAt: (targetIndex: number) => void; index: number; onDragStart: (event: DragEvent<HTMLDivElement>) => void; onDragEnd: () => void }) {
   const type = taskTypes.find((item) => item.id === task.typeId);
   const linked = task.linkedPeriodIds.map((id) => periods.find((period) => basePeriodID(period.id) === id)).filter((period): period is TimePeriod => Boolean(period));
   return (
@@ -296,11 +348,16 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onDr
       draggable
       role="button"
       tabIndex={0}
-      className={`focus-ring group relative min-h-[96px] w-full cursor-grab overflow-hidden rounded-[10px] border border-r-[5px] p-3 text-left transition active:cursor-grabbing hover:-translate-y-0.5 hover:border-accent/70 hover:bg-panel ${selected ? "border-accent bg-panel shadow-[inset_0_0_0_1px_rgba(245,158,11,.35)]" : "border-line bg-panel/80"}`}
+      className={`anim-fade focus-ring group relative min-h-[96px] w-full cursor-grab overflow-hidden rounded-[10px] border border-r-[5px] p-3 text-left transition duration-150 active:cursor-grabbing hover:-translate-y-0.5 hover:border-accent/70 hover:bg-panel hover:shadow-[0_6px_16px_rgba(0,0,0,.22)] ${selected ? "border-accent bg-panel shadow-[inset_0_0_0_1px_rgba(245,158,11,.35)]" : "border-line bg-panel/80"}`}
       style={{ borderRightColor: priorityBorderColor(task.priority) }}
       onClick={onSelect}
+      onDoubleClick={onOpen}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onOpen();
+        }
+        if (event.key === " ") {
           event.preventDefault();
           onSelect();
         }
@@ -333,7 +390,7 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onDr
         </span>
         <div className="min-w-0 flex-1">
           <div className={`truncate pr-7 text-[14px] font-medium leading-5 ${task.status === "completed" ? "text-muted line-through" : ""}`}>{task.title}</div>
-          <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{contentToPlain(task.content) || "No content added yet."}</div>
+          <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{contentToPlain(task.content)}</div>
           <div className="mt-2 flex h-[22px] min-w-0 gap-1.5 overflow-hidden">
             <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
             {type && <Badge>{type.name}</Badge>}
@@ -354,17 +411,37 @@ function DropGap({ active }: { active: boolean }) {
   return <div className={`transition-all duration-150 ${active ? "h-5" : "h-0"}`}><div className={`h-full rounded-[10px] border border-dashed border-accent bg-accent/10 transition-opacity ${active ? "opacity-100" : "opacity-0"}`} /></div>;
 }
 
-function TaskDetailPanel({ task, steps, taskTypes, periods, timezone, onMove, onUnlinkPeriod, onEdit, onNew, onDelete }: { task: Task | null; steps: BoardStep[]; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onMove: (task: Task, columnID: string) => void; onUnlinkPeriod: (task: Task, periodID: string) => void; onEdit: (task: Task) => void; onNew: () => void; onDelete: (task: Task) => void }) {
+function BoardSkeleton() {
+  return (
+    <div className="flex h-full gap-3" aria-busy="true" aria-label="Loading tasks">
+      {[3, 2, 4, 1].map((cards, column) => (
+        <div key={column} className="flex w-[292px] shrink-0 flex-col gap-2 rounded-[12px] border border-line bg-surface/70 p-3">
+          <div className="skeleton mb-2 h-6 w-1/2" />
+          {Array.from({ length: cards }, (_, index) => <div key={index} className="skeleton h-[96px] w-full" />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TaskDetailPanel({ task, loading, steps, taskTypes, periods, timezone, onMove, onUnlinkPeriod, onEdit, onDelete, onClose }: { task: Task | null; loading: boolean; steps: BoardStep[]; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onMove: (task: Task, columnID: string) => void; onUnlinkPeriod: (task: Task, periodID: string) => void; onEdit: (task: Task) => void; onDelete: (task: Task) => void; onClose: () => void }) {
   const type = taskTypes.find((item) => item.id === task?.typeId);
   const linked = task?.linkedPeriodIds.map((id) => periods.find((period) => basePeriodID(period.id) === id)).filter((period): period is TimePeriod => Boolean(period)) ?? [];
   return (
-    <aside className="scroll-smooth-ui overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">
+    <>
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-[16px] font-semibold">Task details</h2>
-        <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] bg-ink px-3 py-2 text-white" onClick={onNew}><Plus size={15} /> New</button>
+        <button className="focus-ring rounded-[9px] p-1.5 text-muted hover:bg-surface hover:text-ink" onClick={onClose} aria-label="Hide details" title="Hide details"><X size={16} /></button>
       </div>
-      {!task ? <p className="text-[13px] text-muted">No task selected</p> : (
-        <div>
+      {loading ? (
+        <div className="space-y-3" aria-hidden="true">
+          <div className="skeleton h-6 w-2/3" />
+          <div className="skeleton h-4 w-1/2" />
+          <div className="skeleton h-24 w-full" />
+          <div className="skeleton h-16 w-full" />
+        </div>
+      ) : !task ? <p className="anim-fade rounded-[12px] border border-dashed border-line p-4 text-center text-[13px] text-muted">No task selected</p> : (
+        <div key={task.id} className="anim-fade">
           <div className="rounded-[12px] border border-line bg-surface p-4">
             <div className="mb-3 flex items-center gap-2">
               <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
@@ -408,7 +485,7 @@ function TaskDetailPanel({ task, steps, taskTypes, periods, timezone, onMove, on
           </div>
         </div>
       )}
-    </aside>
+    </>
   );
 }
 
@@ -485,11 +562,11 @@ function filterTasks(tasks: Task[], query: string) {
   return query ? new Fuse(tasks, { keys: ["title", "priority"], threshold: 0.35 }).search(query).map((result) => result.item) : tasks;
 }
 
-function buildColumns(tasks: Task[], steps: BoardStep[], boardOrder: BoardOrder, timezone: string): Column[] {
+function buildColumns(tasks: Task[], steps: BoardStep[], boardOrder: BoardOrder, timezone: string, movedTo: Record<string, string> = {}): Column[] {
   const bounds = dayBounds(timezone);
   const grouped = new Map<string, Task[]>();
   for (const task of tasks) {
-    const stepID = stepForTask(task, steps, bounds);
+    const stepID = movedTo[task.id] ?? stepForTask(task, steps, bounds);
     grouped.set(stepID, [...(grouped.get(stepID) ?? []), task]);
   }
   return visibleSteps(steps).map((step) => ({
