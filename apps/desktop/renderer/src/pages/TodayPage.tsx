@@ -4,10 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { differenceInMinutes, format } from "date-fns";
-import { CalendarClock, Clock, Focus, Pencil, Plus, Target } from "lucide-react";
+import { Activity, AppWindow, Bell, BellRing, CalendarClock, ChevronRight, ClipboardList, Clock, EyeOff, Focus, Globe, Moon, Palette, Pencil, Plus, Power, Target } from "lucide-react";
 import { motion } from "framer-motion";
 import { getSnapshot } from "@/lib/api";
-import type { Task, TaskType, TimePeriod } from "@shared/contracts";
+import type { AppSettings, Task, TaskType, TimePeriod } from "@shared/contracts";
+import { LoadError } from "@/components/ui";
+import { messageOf } from "@/lib/toast";
 import { FocusMode } from "@/components/FocusMode";
 import { useNavigate } from "react-router-dom";
 import { formatZoned, sameZonedDay } from "@/lib/datetime";
@@ -18,7 +20,7 @@ export function TodayPage() {
   const navigate = useNavigate();
   const [focusOpen, setFocusOpen] = useState(false);
   const [selectedContext, setSelectedContext] = useState<ContextSelection | null>(null);
-  const { data, isError, error } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+  const { data, isError, error, refetch, isFetching } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
 
   const now = new Date();
   const periods = data?.periods ?? [];
@@ -54,7 +56,8 @@ export function TodayPage() {
   }, 0);
   const progress = plannedMinutes ? Math.min(100, Math.round((elapsedMinutes / plannedMinutes) * 100)) : 0;
 
-  if (isError) return <div className="p-6 text-urgent">Local service error: {(error as Error).message}</div>;
+  if (isError && !data) return <LoadError title="Today could not be loaded" message={messageOf(error)} retrying={isFetching} onRetry={() => void refetch()} />;
+  if (!data) return <TodaySkeleton />;
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_360px] gap-4 p-5">
@@ -66,7 +69,7 @@ export function TodayPage() {
           </div>
           <div className="w-80">
             <div className="mb-2 flex justify-between text-[12px] text-muted"><span>Planned day</span><span>{progress}% passed</span></div>
-            <div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-current" style={{ width: `${progress}%` }} /></div>
+            <div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-current transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} /></div>
           </div>
         </header>
 
@@ -104,7 +107,7 @@ export function TodayPage() {
           </div>
         </motion.section>
 
-        <div className="mt-4 grid grid-cols-3 gap-4">
+        <div className="anim-stagger mt-4 grid grid-cols-3 gap-4">
           <Metric icon={<Target size={16} />} label="Today's tasks" value={String(todayTasks.length)} />
           <Metric icon={<CalendarClock size={16} />} label="Periods today" value={String(todayPeriods.length)} />
           <Metric icon={<Focus size={16} />} label="Current linked" value={String(linkedToActive.length)} />
@@ -130,7 +133,7 @@ export function TodayPage() {
         </div>
       </section>
 
-      <ContextPanel selection={liveContext} tasks={tasks} periods={periods} taskTypes={taskTypes} timezone={timezone} />
+      <ContextPanel selection={liveContext} settings={data.settings} tasks={tasks} periods={periods} taskTypes={taskTypes} timezone={timezone} onClear={() => setSelectedContext(null)} onOpen={(path) => navigate(path)} />
       <FocusMode open={focusOpen} title={active?.title ?? "Focus"} minutes={active ? Math.max(1, Math.ceil((Date.parse(active.endAtUtc) - Date.now()) / 60000)) : 25} endAtUtc={active?.endAtUtc} onOpenChange={setFocusOpen} />
     </div>
   );
@@ -175,14 +178,79 @@ function PeriodRow({ period, timezone, active, selected, onClick }: { period: Ti
   );
 }
 
-function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { selection: ContextSelection | null; tasks: Task[]; periods: TimePeriod[]; taskTypes: TaskType[]; timezone: string }) {
+function TodaySkeleton() {
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_360px] gap-4 p-5" aria-busy="true" aria-label="Loading today">
+      <div className="space-y-4">
+        <div className="skeleton h-10 w-48" />
+        <div className="skeleton h-40 w-full" />
+        <div className="grid grid-cols-3 gap-4"><div className="skeleton h-20" /><div className="skeleton h-20" /><div className="skeleton h-20" /></div>
+        <div className="grid grid-cols-2 gap-4"><div className="skeleton h-64" /><div className="skeleton h-64" /></div>
+      </div>
+      <div className="skeleton h-full w-full" />
+    </div>
+  );
+}
+
+type SetupRow = { icon: ReactNode; label: string; value: string; on?: boolean; to: string };
+
+/** What the app is set to do right now, one line per setting, each leading to where it is changed. */
+function setupRows(settings: AppSettings): SetupRow[] {
+  const tools = settings.windowTools;
+  const hotkeys = Object.values(tools.hotkeys).filter(Boolean).length;
+  const reminders = settings.intervalReminders;
+  const remindersOn = reminders.filter((reminder) => reminder.enabled).length;
+  const alerts = [settings.periodNotifications && "periods", settings.taskNotifications && "tasks"].filter(Boolean).join(" and ");
+  const hidden = [settings.hideAlertsFromCapture && "alerts", tools.hideFromCapture && "tools"].filter(Boolean).join(" and ");
+  const tray = [settings.closeToTray && "on close", settings.minimizeToTray && "on minimize"].filter(Boolean).join(", ");
+  return [
+    { icon: <Globe size={15} />, label: "Timezone", value: settings.defaultTimezone, to: "/settings" },
+    { icon: <Palette size={15} />, label: "Appearance", value: `${settings.theme[0].toUpperCase()}${settings.theme.slice(1)} · ${settings.timeFormat === "24h" ? "24-hour" : "12-hour"}`, to: "/settings" },
+    { icon: <Bell size={15} />, label: "Notifications", value: !settings.notificationsEnabled ? "Off" : alerts ? `On · ${alerts}` : "On · none chosen", on: settings.notificationsEnabled && Boolean(alerts), to: "/settings" },
+    { icon: <Moon size={15} />, label: "Quiet hours", value: settings.quietHoursEnabled ? `${settings.quietHoursStart} – ${settings.quietHoursEnd}` : "Off", on: settings.quietHoursEnabled, to: "/settings" },
+    { icon: <BellRing size={15} />, label: "Reminders", value: reminders.length ? `${remindersOn} of ${reminders.length} on` : "None", on: remindersOn > 0, to: "/reminders" },
+    { icon: <Activity size={15} />, label: "Work log", value: settings.activityTrackingEnabled ? `Tracking · idle after ${settings.activityIdleMinutes} min` : "Off", on: settings.activityTrackingEnabled, to: "/worklog" },
+    { icon: <AppWindow size={15} />, label: "Window hotkeys", value: tools.enabled ? `${hotkeys} active` : "Off", on: tools.enabled && hotkeys > 0, to: "/windows" },
+    { icon: <ClipboardList size={15} />, label: "Clipboard history", value: tools.clipboardHistory ? "On" : "Off", on: tools.clipboardHistory, to: "/windows" },
+    { icon: <EyeOff size={15} />, label: "Hidden from screen capture", value: hidden ? hidden[0].toUpperCase() + hidden.slice(1) : "Off", on: Boolean(hidden), to: "/settings" },
+    { icon: <Power size={15} />, label: "Start with Windows", value: settings.startWithWindows ? "On" : "Off", on: settings.startWithWindows, to: "/settings" },
+    { icon: <AppWindow size={15} />, label: "Keep in tray", value: tray ? tray[0].toUpperCase() + tray.slice(1) : "Off", on: Boolean(tray), to: "/settings" }
+  ];
+}
+
+function SetupOverview({ settings, onOpen }: { settings: AppSettings; onOpen: (path: string) => void }) {
+  return (
+    <div className="anim-fade">
+      <div className="anim-stagger mt-3 overflow-hidden rounded-[12px] border border-line bg-surface">
+        {setupRows(settings).map((row) => (
+          <button key={row.label} className="focus-ring group flex w-full items-center gap-2.5 border-t border-line px-3 py-2 text-left first:border-t-0 hover:bg-panel" onClick={() => onOpen(row.to)}>
+            <span className={`shrink-0 ${row.on === false ? "text-muted" : "text-accent"}`}>{row.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-medium">{row.label}</span>
+              <span className={`block truncate text-[12px] ${row.on === false ? "text-muted" : "text-ink/80"}`}>{row.value}</span>
+            </span>
+            {row.on !== undefined && <span className={`h-2 w-2 shrink-0 rounded-full ${row.on ? "bg-green-500" : "bg-line"}`} aria-hidden="true" />}
+            <ChevronRight size={14} className="shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ContextPanel({ selection, settings, tasks, periods, taskTypes, timezone, onClear, onOpen }: { selection: ContextSelection | null; settings: AppSettings; tasks: Task[]; periods: TimePeriod[]; taskTypes: TaskType[]; timezone: string; onClear: () => void; onOpen: (path: string) => void }) {
   const linkedPeriods = selection?.type === "task" ? selection.item.linkedPeriodIds.map((id) => periods.find((period) => basePeriodID(period.id) === id)).filter((period): period is TimePeriod => Boolean(period)) : [];
   const linkedTasks = selection?.type === "period" ? tasks.filter((task) => task.linkedPeriodIds.includes(basePeriodID(selection.item.id))) : [];
   return (
     <aside className="scroll-smooth-ui min-h-0 overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">
-      <h2 className="text-[16px] font-semibold">Context</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[16px] font-semibold">{selection ? "Details" : "App setup"}</h2>
+        {selection
+          ? <button className="focus-ring rounded-[9px] px-2 py-1 text-[12px] text-muted hover:bg-surface hover:text-ink" onClick={onClear}>App setup</button>
+          : <button className="focus-ring rounded-[9px] px-2 py-1 text-[12px] text-muted hover:bg-surface hover:text-ink" onClick={() => onOpen("/settings")}>Settings</button>}
+      </div>
       {!selection ? (
-        <p className="mt-2 text-[13px] text-muted">Nothing selected</p>
+        <SetupOverview settings={settings} onOpen={onOpen} />
       ) : selection.type === "task" ? (
         <DetailCard
           title={selection.item.title}
@@ -217,7 +285,7 @@ function ContextPanel({ selection, tasks, periods, taskTypes, timezone }: { sele
 
 function DetailCard({ title, meta, rows, content, rich, relatedTitle, related }: { title: string; meta: string; rows: Array<[string, string]>; content: string; rich?: boolean; relatedTitle: string; related: string[] }) {
   return (
-    <div className="mt-4 rounded-[12px] border border-line bg-surface p-4">
+    <div key={title} className="anim-fade mt-4 rounded-[12px] border border-line bg-surface p-4">
       <div className="text-[12px] uppercase text-muted">{meta}</div>
       <h3 className="mt-2 break-words text-[18px] font-semibold leading-6">{title}</h3>
       <dl className="mt-4 space-y-3 text-[13px]">
