@@ -32,8 +32,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/25" />
-        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[560px] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px]" />
+        <Dialog.Content aria-describedby={undefined} className="anim-drop fixed left-1/2 top-24 z-50 w-[560px] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
           <input className="w-full border-b border-line bg-transparent px-4 py-4 text-[15px] outline-none" placeholder="Type a command..." value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
           <div className="max-h-80 overflow-auto p-2">
             {visible.map((command) => (

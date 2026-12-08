@@ -33,8 +33,8 @@ export function FocusMode({ open, title, minutes, endAtUtc, onOpenChange }: Prop
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/35" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-[14px] border border-line bg-panel p-5 shadow-panel">
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]" />
+        <Dialog.Content aria-describedby={undefined} className="anim-dialog fixed left-1/2 top-1/2 z-50 w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-[14px] border border-line bg-panel p-5 shadow-panel">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-[18px] font-semibold">Focus mode</Dialog.Title>
             <Dialog.Close className="focus-ring rounded-[10px] p-2 hover:bg-surface"><X size={16} /></Dialog.Close>

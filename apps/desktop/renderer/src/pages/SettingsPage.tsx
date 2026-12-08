@@ -3,12 +3,14 @@ import { canShowInFolder, clearData, createTaskType, deleteTaskType, getSnapshot
 import { useEffect, useState } from "react";
 import type { AppSettings, DataTransferResult, TaskType } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CheckCircle2, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Trash2, TriangleAlert, X } from "lucide-react";
 
 export function SettingsPage() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
   const [newTypeName, setNewTypeName] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
   const save = useMutation({ mutationFn: updateSettings, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const addType = useMutation({ mutationFn: createTaskType, onSuccess: () => { setNewTypeName(""); qc.invalidateQueries({ queryKey: ["snapshot"] }); } });
   const saveType = useMutation({ mutationFn: updateTaskType, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
@@ -120,12 +122,17 @@ export function SettingsPage() {
           {transfer && <TransferStatus action={transfer.action} result={transfer.result} onDismiss={() => setTransfer(null)} />}
           <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
             <span className="text-[13px]">{clearMutation.isSuccess ? "Data cleared" : clearMutation.isError ? <span className="text-urgent">{(clearMutation.error as Error).message}</span> : "Format data"}</span>
-            <button className="focus-ring rounded-[10px] border border-urgent/40 px-3 py-1.5 text-[13px] text-urgent hover:bg-urgent/10" onClick={() => {
-              if (window.confirm("Delete all tasks, periods, reminders and history?\n\nSettings and task types are kept.")) clearMutation.mutate();
-            }}>Format...</button>
+            <button className="focus-ring rounded-[10px] border border-urgent/40 px-3 py-1.5 text-[13px] text-urgent hover:bg-urgent/10" onClick={() => setConfirmClear(true)}>Format...</button>
           </div>
         </Panel>
       </div>
+      <ConfirmDialog
+        open={confirmClear}
+        title="Delete all tasks, periods, reminders and history?"
+        detail="Settings and task types are kept."
+        choices={[{ label: "Delete everything", tone: "danger", onPick: () => { setConfirmClear(false); clearMutation.mutate(); } }]}
+        onCancel={() => setConfirmClear(false)}
+      />
     </div>
   );
 }

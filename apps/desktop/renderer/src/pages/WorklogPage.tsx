@@ -6,6 +6,7 @@ import { deleteActivity, getSnapshot, hasDesktopRuntime, listActivity, updateSet
 import { formatZoned, zonedNow } from "@/lib/datetime";
 import { buildDays, clip, dailyTotals, hourScale, mergeIntervals, totalMs, type DayBucket, type Interval } from "@/lib/worklog";
 import { DesktopOnlyNotice, OptionsPopover, PageHeader, Panel, SwitchRow, formatHours } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 const RANGES = [7, 14, 30] as const;
 const IDLE_OPTIONS = [3, 5, 10, 15, 20, 30];
@@ -252,6 +253,7 @@ function DayTimeline({ day, intervals, timezone }: { day: DayBucket; intervals: 
 }
 
 function SessionList({ day, saved, timezone, onDelete, deleting }: { day: DayBucket; saved: Interval[]; timezone: string; onDelete: (id: string) => void; deleting: boolean }) {
+  const [pending, setPending] = useState<Interval | null>(null);
   const sessions = saved.filter((item) => item.endMs > day.startMs && item.startMs < day.endMs).sort((a, b) => b.startMs - a.startMs);
   if (!sessions.length) return <p className="mt-4 text-[13px] text-muted">No activity</p>;
   return (
@@ -265,13 +267,20 @@ function SessionList({ day, saved, timezone, onDelete, deleting }: { day: DayBuc
                 <div className="tabular-nums text-ink">{formatZoned(new Date(session.startMs), timezone, "h:mm a")} - {formatZoned(new Date(session.endMs), timezone, "h:mm a")}</div>
                 <div className="text-[12px] text-muted">{formatHours(totalMs(visible))}</div>
               </div>
-              <button className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted opacity-0 transition hover:bg-urgent/10 hover:text-urgent focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-40" disabled={deleting} onClick={() => { if (session.id && window.confirm("Delete this session?")) onDelete(session.id); }} aria-label="Remove session" title="Remove session">
+              <button className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted opacity-0 transition hover:bg-urgent/10 hover:text-urgent focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-40" disabled={deleting} onClick={() => { if (session.id) setPending(session); }} aria-label="Remove session" title="Remove session">
                 <Trash2 size={14} />
               </button>
             </div>
           );
         })}
       </div>
+      <ConfirmDialog
+        open={Boolean(pending)}
+        title="Delete this session?"
+        detail={pending ? `${formatZoned(new Date(pending.startMs), timezone, "h:mm a")} - ${formatZoned(new Date(pending.endMs), timezone, "h:mm a")}` : undefined}
+        choices={[{ label: "Delete", tone: "danger", onPick: () => { if (pending?.id) onDelete(pending.id); setPending(null); } }]}
+        onCancel={() => setPending(null)}
+      />
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { PeriodEditor, type PeriodSave } from "@/components/PeriodEditor";
 import { RichTextView } from "@/components/RichTextEditor";
 import { formatZoned, sameZonedDay, zonedDate, zonedDateTimeToUtc, zonedDayBoundsUtc, zonedHourPosition, zonedNow } from "@/lib/datetime";
 import { contentToPlain } from "@/lib/richText";
+import { messageOf, toast } from "@/lib/toast";
 import { SNAP_MINUTES, dragSpan, durationLabel, focusPeriod, layoutLanes, plannedMinutes, type DragMode, type Lane } from "@/lib/timeline";
 
 const HOUR_HEIGHT = 72;
@@ -19,7 +20,6 @@ const MIN_BLOCK_HEIGHT = 24;
 const GUTTER = 64;
 type Scope = "this" | "following" | "series";
 type MovePayload = { id: string; startAtUtc: string; endAtUtc: string; recurrenceEditScope?: Scope };
-type Toast = { id: number; text: string; tone: "ok" | "error" };
 
 export function TimelinePage() {
   const queryClient = useQueryClient();
@@ -32,17 +32,9 @@ export function TimelinePage() {
   const [pendingMove, setPendingMove] = useState<{ period: TimePeriod; payload: MovePayload } | null>(null);
   const [selectedDay, setSelectedDay] = useState(new Date());
   const [now, setNow] = useState(() => Date.now());
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
-  const toastId = useRef(0);
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
-
-  function toast(text: string, tone: Toast["tone"] = "ok") {
-    const id = ++toastId.current;
-    setToasts((list) => [...list.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), tone === "error" ? 6000 : 2600);
-  }
 
   const displayTimezone = data?.settings.defaultTimezone ?? "America/Denver";
   const rawPeriods = data?.periods ?? [];
@@ -167,6 +159,14 @@ export function TimelinePage() {
     setSelectedDay(day);
     setSelectedId(null);
   }
+
+  // The calendar opens a day here with ?day=2026-05-04.
+  useEffect(() => {
+    const day = searchParams.get("day");
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    goToDay(new Date(`${day}T12:00`));
+    setSearchParams({});
+  }, [searchParams]);
 
   useEffect(() => {
     if (searchParams.get("add") !== "period") return;
@@ -353,21 +353,8 @@ export function TimelinePage() {
           applyMove(payload);
         }}
       />
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
-        {toasts.map((item) => (
-          <div key={item.id} className={`anim-rise pointer-events-auto flex max-w-[420px] items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-medium shadow-[0_10px_30px_rgba(0,0,0,.4)] ${item.tone === "error" ? "border-urgent/50 bg-[hsl(2_60%_16%)] text-[hsl(2_90%_86%)]" : "border-line bg-panel text-ink"}`} role={item.tone === "error" ? "alert" : "status"}>
-            {item.tone === "error" ? <AlertCircle size={15} className="shrink-0" /> : <Check size={15} className="shrink-0 text-accent" />}
-            <span className="min-w-0 break-words">{item.text}</span>
-          </div>
-        ))}
-      </div>
     </div>
   );
-}
-
-function messageOf(failure: unknown) {
-  const text = failure instanceof Error ? failure.message.trim() : "";
-  return text ? text[0].toUpperCase() + text.slice(1) : "Something went wrong";
 }
 
 function TimelineSkeleton() {
