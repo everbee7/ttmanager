@@ -1,51 +1,91 @@
-import { contentToPlain } from "@/lib/richText";
-import { RichTextView } from "@/components/RichTextEditor";
-import { useQuery } from "@tanstack/react-query";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMinutes, differenceInMinutes, format } from "date-fns";
+import { addDays, differenceInMinutes, format } from "date-fns";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Edit3, Plus, Repeat2, Trash2, X } from "lucide-react";
-import { createPeriod, deletePeriod, getSnapshot, updatePeriod, updateTask } from "@/lib/api";
-import { PeriodEditor } from "@/components/PeriodEditor";
-import type { Snapshot, Task, TimePeriod } from "@shared/contracts";
+import { AlertCircle, ArrowRight, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, Globe, ListChecks, Pencil, Plus, Repeat2, RotateCw, Trash2, X } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { formatZoned, sameZonedDay, zonedDayBoundsUtc, zonedHourPosition, zonedNow } from "@/lib/datetime";
+import type { Snapshot, Task, TimePeriod } from "@shared/contracts";
+import { createPeriod, deletePeriod, getSnapshot, updatePeriod, updateTask } from "@/lib/api";
+import { PeriodEditor, type PeriodSave } from "@/components/PeriodEditor";
+import { RichTextView } from "@/components/RichTextEditor";
+import { formatZoned, sameZonedDay, zonedDate, zonedDateTimeToUtc, zonedDayBoundsUtc, zonedHourPosition, zonedNow } from "@/lib/datetime";
+import { contentToPlain } from "@/lib/richText";
+import { SNAP_MINUTES, dragSpan, durationLabel, focusPeriod, layoutLanes, plannedMinutes, type DragMode, type Lane } from "@/lib/timeline";
 
-const hourHeight = 72;
-type PeriodSavePayload = { id?: string; title: string; description: string | null; startAtUtc: string; endAtUtc: string; sourceTimezone: string; category: string; color: string; notes: string | null; recurrenceRule: TimePeriod["recurrenceRule"]; recurrenceEditScope?: "this" | "following" | "series" };
-type PeriodMovePayload = { id: string; startAtUtc: string; endAtUtc: string; recurrenceEditScope?: "this" | "following" | "series" };
-const snapMinutes = 15;
+const HOUR_HEIGHT = 72;
+const MIN_BLOCK_HEIGHT = 24;
+const GUTTER = 64;
+type Scope = "this" | "following" | "series";
+type MovePayload = { id: string; startAtUtc: string; endAtUtc: string; recurrenceEditScope?: Scope };
+type Toast = { id: number; text: string; tone: "ok" | "error" };
 
 export function TimelinePage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<TimePeriod | null>(null);
-  const [selected, setSelected] = useState<TimePeriod | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<TimePeriod | null>(null);
-  const [pendingMove, setPendingMove] = useState<{ period: TimePeriod; payload: PeriodMovePayload } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorStart, setEditorStart] = useState<Date | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<TimePeriod | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ period: TimePeriod; payload: MovePayload } | null>(null);
   const [selectedDay, setSelectedDay] = useState(new Date());
+  const [now, setNow] = useState(() => Date.now());
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const toastId = useRef(0);
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+
+  function toast(text: string, tone: Toast["tone"] = "ok") {
+    const id = ++toastId.current;
+    setToasts((list) => [...list.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), tone === "error" ? 6000 : 2600);
+  }
+
+  const displayTimezone = data?.settings.defaultTimezone ?? "America/Denver";
+  const rawPeriods = data?.periods ?? [];
+  const allPeriods = useMemo(() => rawPeriods.map((period) => hydrateSeriesPeriod(period, rawPeriods)), [rawPeriods]);
+  const tasks = data?.tasks ?? [];
+  const dayKey = format(selectedDay, "yyyy-MM-dd");
+  const isToday = sameZonedDay(new Date(now), selectedDay, displayTimezone);
+  const periods = useMemo(
+    () => allPeriods.filter((period) => sameZonedDay(period.startAtUtc, selectedDay, displayTimezone) || sameZonedDay(period.endAtUtc, selectedDay, displayTimezone)),
+    [allPeriods, dayKey, displayTimezone]
+  );
+  const lanes = useMemo(() => layoutLanes(periods), [periods]);
+  const bounds = useMemo(() => zonedDayBoundsUtc(selectedDay, displayTimezone), [dayKey, displayTimezone]);
+  const planned = plannedMinutes(periods, Date.parse(bounds.startUtc), Date.parse(bounds.endUtc));
+  const selectedPeriod = selectedId ? periods.find((period) => period.id === selectedId) ?? null : null;
+  const detail = selectedPeriod ?? focusPeriod(periods, isToday ? now : Date.parse(bounds.startUtc));
+
   const save = useMutation({
-    mutationFn: (payload: PeriodSavePayload) => payload.id ? updatePeriod({ ...payload, id: payload.id }) : createPeriod(payload),
-    onSuccess: async () => {
+    mutationFn: (payload: PeriodSave) => (payload.id ? updatePeriod({ ...payload, id: payload.id }) : createPeriod(payload)),
+    onSuccess: async (_result, payload) => {
       setEditorOpen(false);
       setEditing(null);
-      setSelected(null);
+      // A period saved on another day takes the view there, so it never seems to vanish.
+      if (!sameZonedDay(payload.startAtUtc, selectedDay, displayTimezone) && !sameZonedDay(payload.endAtUtc, selectedDay, displayTimezone)) setSelectedDay(zonedDate(payload.startAtUtc, displayTimezone));
+      toast(payload.id ? "Saved" : "Period added");
       await queryClient.refetchQueries({ queryKey: ["snapshot"] });
     }
   });
+  const duplicate = useMutation({
+    mutationFn: (payload: PeriodSave) => createPeriod(payload),
+    onSuccess: () => {
+      toast("Duplicated");
+      return queryClient.invalidateQueries({ queryKey: ["snapshot"] });
+    },
+    onError: (failure) => toast(messageOf(failure), "error")
+  });
   const remove = useMutation({
-    mutationFn: ({ id, scope }: { id: string; scope?: "this" | "following" | "series" }) => deletePeriod(id, scope),
+    mutationFn: ({ id, scope }: { id: string; scope?: Scope }) => deletePeriod(id, scope),
     onMutate: async ({ id, scope }) => {
       await queryClient.cancelQueries({ queryKey: ["snapshot"] });
       setEditorOpen(false);
       setEditing(null);
-      setSelected(null);
+      setSelectedId(null);
       setPendingDelete(null);
       const baseID = basePeriodID(id);
       const previous = queryClient.getQueryData<Snapshot>(["snapshot"]);
@@ -60,16 +100,16 @@ export function TimelinePage() {
       } : current);
       return { previous };
     },
-    onError: (_error, _variables, context) => {
+    onSuccess: () => toast("Period deleted"),
+    onError: (failure, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(["snapshot"], context.previous);
+      toast(messageOf(failure), "error");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["snapshot"] });
-    }
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["snapshot"] })
   });
   const movePeriod = useMutation({
-    mutationFn: (payload: PeriodMovePayload) => updatePeriod(payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["snapshot"] })
+    mutationFn: (payload: MovePayload) => updatePeriod(payload),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["snapshot"] })
   });
   const unlinkTask = useMutation({
     mutationFn: ({ task, periodID }: { task: Task; periodID: string }) => updateTask({
@@ -83,374 +123,544 @@ export function TimelinePage() {
       recurrenceRule: task.recurrenceRule,
       recurrenceEditScope: "series"
     }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["snapshot"] })
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["snapshot"] }),
+    onError: (failure) => toast(messageOf(failure), "error")
   });
+
+  /** Shows the period in its new place straight away; puts it back if the service refuses. */
+  function applyMove(payload: MovePayload) {
+    void queryClient.cancelQueries({ queryKey: ["snapshot"] });
+    const previous = queryClient.getQueryData<Snapshot>(["snapshot"]);
+    queryClient.setQueryData<Snapshot>(["snapshot"], (current) => current ? {
+      ...current,
+      periods: current.periods.map((period) => (period.id === payload.id ? { ...period, startAtUtc: payload.startAtUtc, endAtUtc: payload.endAtUtc } : period))
+    } : current);
+    movePeriod.mutate(payload, {
+      onError: (failure) => {
+        if (previous) queryClient.setQueryData(["snapshot"], previous);
+        toast(messageOf(failure), "error");
+      }
+    });
+  }
+
+  function requestMove(period: TimePeriod, payload: MovePayload) {
+    if (period.startAtUtc === payload.startAtUtc && period.endAtUtc === payload.endAtUtc) return;
+    if (period.recurrenceRule) setPendingMove({ period, payload });
+    else applyMove(payload);
+  }
+
+  function openEditor(period: TimePeriod | null, start: Date | null = null) {
+    save.reset();
+    setEditing(period);
+    setEditorStart(period ? null : start ?? defaultNewStart());
+    setEditorOpen(true);
+  }
+
+  /** A new period starts at the next quarter hour today, or at 9:00 on any other day. */
+  function defaultNewStart() {
+    if (!isToday) return new Date(zonedDateTimeToUtc(selectedDay, "09:00", displayTimezone));
+    const step = SNAP_MINUTES * 60_000;
+    return new Date(Math.ceil(Date.now() / step) * step);
+  }
+
+  function goToDay(day: Date) {
+    setSelectedDay(day);
+    setSelectedId(null);
+  }
+
   useEffect(() => {
-    if (searchParams.get("add") === "period") {
-      setEditing(null);
-      setEditorOpen(true);
-      setSearchParams({});
-    }
-  }, [searchParams, setSearchParams]);
-  const hours = Array.from({ length: 24 }, (_, i) => i);
-  const rawPeriods = data?.periods ?? [];
-  const allPeriods = useMemo(() => rawPeriods.map((period) => hydrateSeriesPeriod(period, rawPeriods)), [rawPeriods]);
-  const displayTimezone = data?.settings.defaultTimezone ?? "America/Denver";
-  const tasks = data?.tasks ?? [];
-  const periods = allPeriods.filter((period) => sameZonedDay(period.startAtUtc, selectedDay, displayTimezone) || sameZonedDay(period.endAtUtc, selectedDay, displayTimezone));
-  const selectedPeriod = selected ? allPeriods.find((period) => period.id === selected.id) ?? null : null;
-  const periodLayouts = useMemo(() => layoutOverlappingPeriods(periods), [periods]);
+    if (searchParams.get("add") !== "period") return;
+    openEditor(null);
+    setSearchParams({});
+  }, [searchParams]);
+
+  // The "now" line and what counts as past move with the clock.
+  useEffect(() => {
+    const handle = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(handle);
+  }, []);
+
+  // Bring the useful part of the day into view when the day changes, not every time a period is edited.
+  const loaded = Boolean(data);
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const firstPeriodTop = periods.length
-      ? Math.max(0, Math.min(...periods.map((period) => periodTopForDay(period, displayTimezone))) - 96)
-      : 0;
-    const nowTop = sameZonedDay(new Date(), selectedDay, displayTimezone) ? zonedHourPosition(new Date(), displayTimezone) * hourHeight - 160 : firstPeriodTop;
-    scroller.scrollTo({ top: Math.max(0, periods.length ? Math.min(firstPeriodTop, Math.max(0, nowTop)) : nowTop), behavior: "smooth" });
-  }, [periods.length, selectedDay, displayTimezone]);
+    if (!scroller || !loaded) return;
+    const first = periods.length ? Math.min(...periods.map((period) => zonedHourPosition(new Date(Math.max(Date.parse(period.startAtUtc), Date.parse(bounds.startUtc))), displayTimezone))) : 8;
+    const anchor = isToday ? Math.min(first, zonedHourPosition(new Date(), displayTimezone) - 1.5) : first - 1;
+    scroller.scrollTo({ top: Math.max(0, anchor * HOUR_HEIGHT), behavior: "smooth" });
+  }, [dayKey, displayTimezone, loaded]);
+
   useEffect(() => {
-    if (selected && !allPeriods.some((period) => period.id === selected.id)) setSelected(null);
-  }, [allPeriods, selected]);
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (target?.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]") || document.querySelector("[role=dialog]")) return;
+      const key = event.key.toLowerCase();
+      if (event.key === "ArrowLeft") goToDay(addDays(selectedDay, -1));
+      else if (event.key === "ArrowRight") goToDay(addDays(selectedDay, 1));
+      else if (key === "t") goToDay(zonedNow(displayTimezone));
+      else if (key === "n") openEditor(null);
+      else if (event.key === "Escape") setSelectedId(null);
+      else if (selectedPeriod && (event.key === "Delete" || event.key === "Backspace")) setPendingDelete(selectedPeriod);
+      else if (selectedPeriod && key === "e") openEditor(selectedPeriod);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  function onGridDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement).closest("[data-period-block]")) return;
+    const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+    const minutes = Math.min(24 * 60 - SNAP_MINUTES, Math.max(0, Math.floor((y / HOUR_HEIGHT) * 60 / SNAP_MINUTES) * SNAP_MINUTES));
+    const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    openEditor(null, new Date(zonedDateTimeToUtc(selectedDay, time, displayTimezone)));
+  }
+
+  const copyOf = (period: TimePeriod): PeriodSave => ({ title: `${period.title} copy`, description: period.description, startAtUtc: period.startAtUtc, endAtUtc: period.endAtUtc, sourceTimezone: period.sourceTimezone, category: period.category, color: period.color, notes: period.notes, recurrenceRule: null });
+  const nowTop = zonedHourPosition(new Date(now), displayTimezone) * HOUR_HEIGHT;
+
   return (
     <div className="flex h-full flex-col p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
+      <div className="mb-4 flex min-h-10 items-center justify-between gap-4">
+        <div className="flex min-w-0 items-baseline gap-3">
           <h1 className="text-[26px] font-semibold">Timeline</h1>
+          {loaded && (
+            <span key={`${dayKey}-${periods.length}-${planned}`} className="anim-fade truncate text-[13px] text-muted">
+              {periods.length ? `${periods.length} ${periods.length === 1 ? "period" : "periods"} · ${durationLabel(planned)}` : "Nothing planned"}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
-          <ToolbarIcon onClick={() => setSelectedDay((day) => addDays(day, -1))}><ChevronLeft size={16} /></ToolbarIcon>
-          <div className="rounded-[10px] border border-line bg-panel px-3 py-2 text-[13px] font-medium">{format(selectedDay, "EEE, MMM d")}</div>
-          <button className="focus-ring rounded-[10px] bg-accent px-3 py-2 text-[13px] font-semibold text-surface hover:bg-accent/90" onClick={() => setSelectedDay(zonedNow(displayTimezone))}>Today</button>
-          <ToolbarIcon onClick={() => setSelectedDay((day) => addDays(day, 1))}><ChevronRight size={16} /></ToolbarIcon>
-          <button className="inline-flex items-center gap-2 rounded-[10px] bg-ink px-3 py-2 text-white" onClick={() => { setEditing(null); setEditorOpen(true); }}><Plus size={16} /> Add period</button>
+          {!isToday && <button className="focus-ring anim-fade rounded-[10px] border border-line px-3 py-2 text-[13px] transition hover:bg-panel" onClick={() => goToDay(zonedNow(displayTimezone))} title="Today (T)">Today</button>}
+          <div className="flex items-center rounded-[10px] border border-line bg-panel">
+            <button className="focus-ring rounded-l-[10px] p-2 text-muted transition hover:bg-surface hover:text-ink" onClick={() => goToDay(addDays(selectedDay, -1))} aria-label="Previous day" title="Previous day (←)"><ChevronLeft size={16} /></button>
+            <button className="focus-ring relative flex min-w-[148px] items-center justify-center gap-2 px-2 py-2 text-[13px] font-medium transition hover:bg-surface" onClick={() => dateInputRef.current?.showPicker?.()} aria-label="Choose a day">
+              <CalendarDays size={14} className="text-muted" />
+              <span key={dayKey} className="anim-fade">{isToday ? `Today, ${format(selectedDay, "MMM d")}` : format(selectedDay, "EEE, MMM d")}</span>
+              <input ref={dateInputRef} type="date" tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute bottom-0 left-1/2 h-0 w-0 opacity-0" value={dayKey} onChange={(event) => { if (event.target.value) goToDay(new Date(`${event.target.value}T12:00`)); }} />
+            </button>
+            <button className="focus-ring rounded-r-[10px] p-2 text-muted transition hover:bg-surface hover:text-ink" onClick={() => goToDay(addDays(selectedDay, 1))} aria-label="Next day" title="Next day (→)"><ChevronRight size={16} /></button>
+          </div>
+          <button className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] bg-accent px-3 py-2 text-[13px] font-semibold text-surface transition hover:brightness-110" onClick={() => openEditor(null)} title="New period (N)"><Plus size={16} /> Add period</button>
         </div>
       </div>
+
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] gap-4">
         <div ref={scrollerRef} className="scroll-smooth-ui relative min-h-0 overflow-auto rounded-[14px] border border-line bg-panel shadow-panel">
-          <div className="relative ml-20" style={{ height: hourHeight * 24 }}>
-            {hours.map((h) => (
-              <div key={h} className="absolute left-0 right-0 border-t border-line" style={{ top: h * hourHeight }}>
-                <span className="absolute -left-16 -top-2 text-[12px] text-muted">{format(new Date(2026, 0, 1, h), "h a")}</span>
-                <div className="mt-9 border-t border-line/50" />
-              </div>
-            ))}
-            <div className="absolute left-0 right-0 z-20 border-t-2 border-current" style={{ top: zonedHourPosition(new Date(), displayTimezone) * hourHeight }}>
-              <span className="absolute -left-20 -top-3 rounded bg-current px-2 py-0.5 text-[11px] text-white">Now</span>
+          {isError && !data ? (
+            <div className="anim-fade flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+              <AlertCircle size={28} className="text-urgent" />
+              <div className="text-[14px] font-medium">The timeline could not be loaded</div>
+              <div className="max-w-[360px] text-[12px] text-muted">{messageOf(error)}</div>
+              <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] border border-line px-3 py-2 text-[13px] transition hover:bg-surface" onClick={() => void refetch()} disabled={isFetching}>
+                <RotateCw size={14} className={isFetching ? "anim-spin" : ""} /> Try again
+              </button>
             </div>
-            {periods.length === 0 && (
-              <div className="absolute left-4 right-6 top-8 z-10 rounded-[12px] border border-dashed border-line bg-surface/80 p-5 text-[13px] text-muted">
-                <div className="text-[15px] font-semibold text-ink">No time periods on this day</div>
-              </div>
-            )}
-            {periods.map((p) => <PeriodBlock key={p.id} period={p} layout={periodLayouts[p.id] ?? { lane: 0, lanes: 1 }} periods={periods} selected={selectedPeriod?.id === p.id} selectedDay={selectedDay} timezone={displayTimezone} onSelect={() => setSelected(p)} onEdit={() => { setEditing(hydrateSeriesPeriod(p, allPeriods)); setEditorOpen(true); }} onDuplicate={() => save.mutate({ title: `${p.title} copy`, description: p.description, startAtUtc: p.startAtUtc, endAtUtc: p.endAtUtc, sourceTimezone: p.sourceTimezone, category: p.category, color: p.color, notes: p.notes, recurrenceRule: p.recurrenceRule })} onDelete={() => setPendingDelete(hydrateSeriesPeriod(p, allPeriods))} onMove={(payload) => {
-              const hydrated = hydrateSeriesPeriod(p, allPeriods);
-              if (hydrated.recurrenceRule) setPendingMove({ period: hydrated, payload });
-              else movePeriod.mutate(payload);
-            }} />)}
-          </div>
+          ) : (
+            <div className="relative" style={{ height: HOUR_HEIGHT * 24, marginLeft: GUTTER }} onDoubleClick={onGridDoubleClick}>
+              {Array.from({ length: 24 }, (_, hour) => (
+                <div key={hour} className="pointer-events-none absolute left-0 right-0 border-t border-line/70" style={{ top: hour * HOUR_HEIGHT }}>
+                  {hour > 0 && <span className="absolute -top-2 w-[52px] text-right text-[11px] tabular-nums text-muted" style={{ left: -GUTTER }}>{format(new Date(2026, 0, 1, hour), "h a")}</span>}
+                  <div className="border-t border-dashed border-line/40" style={{ marginTop: HOUR_HEIGHT / 2 - 1 }} />
+                </div>
+              ))}
+              {isToday && (
+                <div className="pointer-events-none absolute left-0 right-0 z-[5] transition-[top] duration-700" style={{ top: nowTop }} aria-hidden="true">
+                  <span className="absolute -top-2 w-[52px] rounded bg-current text-center text-[10px] font-semibold tabular-nums leading-4 text-surface" style={{ left: -GUTTER + 4 }}>{formatZoned(new Date(now), displayTimezone, "h:mm")}</span>
+                  <span className="now-dot absolute -left-1 -top-1 h-2 w-2 rounded-full bg-current" />
+                  <div className="border-t-2 border-current" />
+                </div>
+              )}
+              {isLoading && <TimelineSkeleton />}
+              {loaded && (
+                <div key={dayKey} className="anim-fade">
+                  {periods.map((period) => (
+                    <PeriodBlock
+                      key={period.id}
+                      period={period}
+                      lane={lanes[period.id] ?? { lane: 0, lanes: 1 }}
+                      selected={selectedPeriod?.id === period.id}
+                      dayStartMs={Date.parse(bounds.startUtc)}
+                      dayEndMs={Date.parse(bounds.endUtc)}
+                      now={now}
+                      timezone={displayTimezone}
+                      held={pendingMove?.period.id === period.id ? pendingMove.payload : null}
+                      onSelect={() => setSelectedId(period.id)}
+                      onEdit={() => openEditor(period)}
+                      onDuplicate={() => duplicate.mutate(copyOf(period))}
+                      onTomorrow={() => requestMove(period, { id: period.id, startAtUtc: addDays(new Date(period.startAtUtc), 1).toISOString(), endAtUtc: addDays(new Date(period.endAtUtc), 1).toISOString() })}
+                      onDelete={() => setPendingDelete(period)}
+                      onMove={(payload) => requestMove(period, payload)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        <div className="min-h-0">
-          <PeriodDetail period={hydrateNullablePeriod(selectedPeriod ?? periods[0] ?? null, allPeriods)} allPeriods={allPeriods} tasks={tasks} timezone={displayTimezone} onUnlinkTask={(task, periodID) => unlinkTask.mutate({ task, periodID })} onEdit={(period) => { setEditing(hydrateSeriesPeriod(period, allPeriods)); setEditorOpen(true); }} onDelete={(period) => setPendingDelete(hydrateSeriesPeriod(period, allPeriods))} />
-        </div>
+        <PeriodDetail
+          loading={isLoading}
+          emptyDay={periods.length === 0}
+          period={detail}
+          tasks={tasks}
+          timezone={displayTimezone}
+          now={now}
+          onUnlinkTask={(task, periodID) => unlinkTask.mutate({ task, periodID })}
+          onEdit={(period) => openEditor(period)}
+          onDuplicate={(period) => duplicate.mutate(copyOf(period))}
+          onDelete={(period) => setPendingDelete(period)}
+          onAdd={() => openEditor(null)}
+        />
       </div>
-      <PeriodEditor open={editorOpen} period={editing} defaultTimezone={data?.settings.defaultTimezone ?? "America/Denver"} onOpenChange={setEditorOpen} onSave={(payload) => save.mutate(payload)} onDelete={(id, scope) => remove.mutate({ id, scope })} />
-      <DeletePeriodDialog
-        period={hydrateNullablePeriod(pendingDelete, allPeriods)}
-        timezone={displayTimezone}
-        onClose={() => setPendingDelete(null)}
-        onDelete={(scope) => pendingDelete && remove.mutate({ id: pendingDelete.id, scope })}
+
+      <PeriodEditor
+        open={editorOpen}
+        period={editing}
+        defaultTimezone={displayTimezone}
+        defaultStart={editorStart}
+        saving={save.isPending}
+        saveError={save.isError ? messageOf(save.error) : ""}
+        onOpenChange={setEditorOpen}
+        onSave={(payload) => save.mutate(payload)}
+        onDelete={(id, scope) => remove.mutate({ id, scope })}
       />
-      <MoveScopeDialog
-        move={pendingMove}
+      <ScopeDialog
+        open={Boolean(pendingDelete)}
+        title="Delete period"
+        tone="urgent"
+        period={pendingDelete}
+        range={pendingDelete ? { startAtUtc: pendingDelete.startAtUtc, endAtUtc: pendingDelete.endAtUtc } : null}
         timezone={displayTimezone}
+        confirmLabel="Delete"
+        onClose={() => setPendingDelete(null)}
+        onPick={(scope) => pendingDelete && remove.mutate({ id: pendingDelete.id, scope })}
+      />
+      <ScopeDialog
+        open={Boolean(pendingMove)}
+        title="Move repeating period"
+        tone="accent"
+        period={pendingMove?.period ?? null}
+        range={pendingMove?.payload ?? null}
+        timezone={displayTimezone}
+        confirmLabel="Move"
         onClose={() => setPendingMove(null)}
-        onApply={(scope) => {
+        onPick={(scope) => {
           if (!pendingMove) return;
           const payload = { ...pendingMove.payload, recurrenceEditScope: scope };
           setPendingMove(null);
-          movePeriod.mutate(payload);
+          applyMove(payload);
         }}
       />
+      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
+        {toasts.map((item) => (
+          <div key={item.id} className={`anim-rise pointer-events-auto flex max-w-[420px] items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-medium shadow-[0_10px_30px_rgba(0,0,0,.4)] ${item.tone === "error" ? "border-urgent/50 bg-[hsl(2_60%_16%)] text-[hsl(2_90%_86%)]" : "border-line bg-panel text-ink"}`} role={item.tone === "error" ? "alert" : "status"}>
+            {item.tone === "error" ? <AlertCircle size={15} className="shrink-0" /> : <Check size={15} className="shrink-0 text-accent" />}
+            <span className="min-w-0 break-words">{item.text}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function PeriodBlock({ period, layout, periods, selected, selectedDay, timezone, onSelect, onEdit, onDuplicate, onDelete, onMove }: { period: TimePeriod; layout: { lane: number; lanes: number }; periods: TimePeriod[]; selected: boolean; selectedDay: Date; timezone: string; onSelect: () => void; onEdit: () => void; onDuplicate: () => void; onDelete: () => void; onMove: (payload: PeriodMovePayload) => void }) {
-  const start = new Date(period.startAtUtc);
-  const end = new Date(period.endAtUtc);
-  const bounds = zonedDayBoundsUtc(selectedDay, timezone);
-  const dayStart = new Date(bounds.startUtc);
-  const dayEnd = new Date(bounds.endUtc);
-  const visibleStart = start < dayStart ? dayStart : start;
-  const visibleEnd = end > dayEnd ? dayEnd : end;
-  const top = zonedHourPosition(visibleStart, timezone) * hourHeight;
-  const height = Math.max(42, (differenceInMinutes(visibleEnd, visibleStart) / 60) * hourHeight);
-  const overlaps = periods.some((other) => other.id !== period.id && Date.parse(period.startAtUtc) < Date.parse(other.endAtUtc) && Date.parse(period.endAtUtc) > Date.parse(other.startAtUtc));
-  const laneGap = 8;
-  const left = `calc(1rem + ${layout.lane} * ((100% - 2.5rem - ${(layout.lanes - 1) * laneGap}px) / ${layout.lanes} + ${laneGap}px))`;
-  const width = `calc((100% - 2.5rem - ${(layout.lanes - 1) * laneGap}px) / ${layout.lanes})`;
+function messageOf(failure: unknown) {
+  const text = failure instanceof Error ? failure.message.trim() : "";
+  return text ? text[0].toUpperCase() + text.slice(1) : "Something went wrong";
+}
 
-  function beginPointer(mode: "move" | "start" | "end", event: React.PointerEvent) {
-    if (mode !== "move") event.preventDefault();
+function TimelineSkeleton() {
+  const blocks = [{ top: 8.5, height: 1.5 }, { top: 10.5, height: 1 }, { top: 13, height: 2 }, { top: 16, height: 0.75 }];
+  return (
+    <div aria-busy="true" aria-label="Loading">
+      {blocks.map((block) => <div key={block.top} className="skeleton absolute left-4 right-6" style={{ top: block.top * HOUR_HEIGHT, height: block.height * HOUR_HEIGHT - 4 }} />)}
+    </div>
+  );
+}
+
+type BlockProps = {
+  period: TimePeriod;
+  lane: Lane;
+  selected: boolean;
+  dayStartMs: number;
+  dayEndMs: number;
+  now: number;
+  timezone: string;
+  /** A move waiting for the "this one or all of them" answer: the block stays where it was dropped. */
+  held: MovePayload | null;
+  onSelect: () => void;
+  onEdit: () => void;
+  onDuplicate: () => void;
+  onTomorrow: () => void;
+  onDelete: () => void;
+  onMove: (payload: MovePayload) => void;
+};
+
+function PeriodBlock({ period, lane, selected, dayStartMs, dayEndMs, now, timezone, held, onSelect, onEdit, onDuplicate, onTomorrow, onDelete, onMove }: BlockProps) {
+  const [drag, setDrag] = useState<{ startMs: number; endMs: number } | null>(null);
+  const startMs = drag?.startMs ?? (held ? Date.parse(held.startAtUtc) : Date.parse(period.startAtUtc));
+  const endMs = drag?.endMs ?? (held ? Date.parse(held.endAtUtc) : Date.parse(period.endAtUtc));
+  const visibleStart = Math.max(startMs, dayStartMs);
+  const visibleEnd = Math.min(endMs, dayEndMs);
+  const top = Math.max(0, differenceInMinutes(visibleStart, dayStartMs) / 60 * HOUR_HEIGHT);
+  const height = Math.max(MIN_BLOCK_HEIGHT, (visibleEnd - visibleStart) / 3_600_000 * HOUR_HEIGHT - 2);
+  const gap = 6;
+  const width = `calc((100% - 2rem - ${(lane.lanes - 1) * gap}px) / ${lane.lanes})`;
+  const left = `calc(0.75rem + ${lane.lane} * (${width} + ${gap}px))`;
+  const done = period.status === "completed" || period.status === "skipped";
+  const past = endMs <= now;
+  const current = startMs <= now && now < endMs;
+  const timeText = `${formatZoned(new Date(startMs), timezone, "h:mm")} – ${formatZoned(new Date(endMs), timezone, "h:mm a")}`;
+  const compact = height < 44;
+
+  function beginPointer(mode: DragMode, event: React.PointerEvent) {
+    if (event.button !== 0) return;
     event.stopPropagation();
+    if (mode !== "move") event.preventDefault();
     const initialY = event.clientY;
-    const initialStart = new Date(period.startAtUtc);
-    const initialEnd = new Date(period.endAtUtc);
-    const duration = differenceInMinutes(initialEnd, initialStart);
-    const target = event.currentTarget as HTMLElement;
-    let moved = false;
-    target.setPointerCapture(event.pointerId);
+    const from = { startMs: Date.parse(period.startAtUtc), endMs: Date.parse(period.endAtUtc) };
+    let latest: { startMs: number; endMs: number } | null = null;
     const onPointerMove = (moveEvent: PointerEvent) => {
-      if (Math.abs(moveEvent.clientY - initialY) < 4) return;
-      moved = true;
-      const deltaMinutes = snapTo((moveEvent.clientY - initialY) / hourHeight * 60, snapMinutes);
-      let nextStart = initialStart;
-      let nextEnd = initialEnd;
-      if (mode === "move") {
-        nextStart = addMinutes(initialStart, deltaMinutes);
-        nextEnd = addMinutes(initialEnd, deltaMinutes);
-      } else if (mode === "start") {
-        nextStart = addMinutes(initialStart, deltaMinutes);
-        if (differenceInMinutes(nextEnd, nextStart) < snapMinutes) nextStart = addMinutes(nextEnd, -snapMinutes);
-      } else {
-        nextEnd = addMinutes(initialEnd, deltaMinutes);
-        if (differenceInMinutes(nextEnd, nextStart) < snapMinutes) nextEnd = addMinutes(nextStart, snapMinutes);
-      }
-      const block = target.closest("[data-period-block]") as HTMLElement | null;
-      if (block) {
-        block.style.top = `${zonedHourPosition(nextStart, timezone) * hourHeight}px`;
-        block.style.height = `${Math.max(42, differenceInMinutes(nextEnd, nextStart) / 60 * hourHeight)}px`;
-      }
+      const distance = moveEvent.clientY - initialY;
+      // A few pixels of wobble is a click, not a drag.
+      if (!latest && Math.abs(distance) < 4) return;
+      latest = dragSpan(mode, from.startMs, from.endMs, distance / HOUR_HEIGHT * 60);
+      setDrag(latest);
     };
-    const onPointerUp = (upEvent: PointerEvent) => {
+    const finish = (commit: boolean) => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
-      if (!moved) return;
-      const deltaMinutes = snapTo((upEvent.clientY - initialY) / hourHeight * 60, snapMinutes);
-      let nextStart = initialStart;
-      let nextEnd = initialEnd;
-      if (mode === "move") {
-        nextStart = addMinutes(initialStart, deltaMinutes);
-        nextEnd = addMinutes(initialEnd, deltaMinutes);
-      } else if (mode === "start") {
-        nextStart = addMinutes(initialStart, deltaMinutes);
-        if (differenceInMinutes(nextEnd, nextStart) < snapMinutes) nextStart = addMinutes(nextEnd, -snapMinutes);
-      } else {
-        nextEnd = addMinutes(initialEnd, deltaMinutes);
-        if (differenceInMinutes(nextEnd, nextStart) < snapMinutes) nextEnd = addMinutes(nextStart, snapMinutes);
-      }
-      onMove({ id: period.id, startAtUtc: nextStart.toISOString(), endAtUtc: nextEnd.toISOString() });
+      window.removeEventListener("keydown", onKeyDown, true);
+      const result = latest;
+      setDrag(null);
+      if (commit && result) onMove({ id: period.id, startAtUtc: new Date(result.startMs).toISOString(), endAtUtc: new Date(result.endMs).toISOString() });
+    };
+    const onPointerUp = () => finish(true);
+    // Esc drops the period back where it was.
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== "Escape") return;
+      keyEvent.stopPropagation();
+      finish(false);
     };
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("keydown", onKeyDown, true);
   }
+
+  const item = "flex cursor-default items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-[13px] outline-none data-[highlighted]:bg-surface";
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
-        <button data-period-block className={`focus-ring absolute z-10 overflow-hidden rounded-[12px] border bg-panel p-3 text-left shadow-sm transition hover:-translate-y-0.5 ${overlaps ? "ring-2 ring-urgent/50" : ""} ${selected ? "shadow-[inset_0_0_0_1px_rgba(245,158,11,.45),0_0_24px_rgba(245,158,11,.13)]" : ""}`} style={{ top, height, left, width, borderColor: selected ? "hsl(var(--accent))" : period.color, borderLeftWidth: 5 }} onClick={onSelect} onPointerDown={(e) => beginPointer("move", e)}>
-          <div className="absolute left-2 right-2 top-1 h-2 cursor-ns-resize rounded bg-line hover:bg-accent" onPointerDown={(e) => beginPointer("start", e)} />
-          <div className="text-[14px] font-semibold">{period.title}</div>
-          {height > 66 && <div className="mt-1 flex items-center gap-2 text-[12px] text-muted"><span>{formatZoned(start, timezone, "h:mm a")} - {formatZoned(end, timezone, "h:mm a")} - {period.category} - {period.linkedTaskCount} tasks</span>{period.recurrenceRule && <Repeat2 size={13} className="text-current" />}</div>}
-          {overlaps && height > 86 && <div className="mt-1 text-[12px] text-urgent">Overlap warning</div>}
-          <div className="absolute bottom-1 left-2 right-2 h-2 cursor-ns-resize rounded bg-line hover:bg-accent" onPointerDown={(e) => beginPointer("end", e)} />
+        <button
+          data-period-block
+          data-dragging={Boolean(drag)}
+          className={`period-block focus-ring group absolute overflow-hidden rounded-[10px] border text-left ${drag ? "z-30 cursor-grabbing shadow-[0_14px_34px_rgba(0,0,0,.5)]" : "z-10 cursor-grab hover:z-[15] hover:shadow-[0_6px_18px_rgba(0,0,0,.35)]"} ${selected ? "border-accent shadow-[0_0_0_1px_hsl(var(--accent)),0_8px_22px_rgba(0,0,0,.35)]" : "border-transparent"} ${past && !drag && !selected ? "opacity-60 hover:opacity-100" : ""}`}
+          style={{ top, height, left, width, background: `color-mix(in srgb, ${period.color} ${selected || drag ? 26 : 18}%, hsl(var(--panel)))` }}
+          onClick={onSelect}
+          onDoubleClick={(event) => { event.stopPropagation(); onEdit(); }}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onEdit(); } }}
+          onPointerDown={(event) => beginPointer("move", event)}
+          aria-label={`${period.title}, ${timeText}`}
+          aria-pressed={selected}
+        >
+          <span className="absolute inset-y-0 left-0 w-1" style={{ background: period.color }} aria-hidden="true" />
+          <span className="absolute inset-x-0 top-0 z-10 h-1.5 cursor-ns-resize" onPointerDown={(event) => beginPointer("start", event)} aria-hidden="true">
+            <span className="mx-auto mt-[2px] block h-[3px] w-7 rounded-full bg-ink/50 opacity-0 transition-opacity group-hover:opacity-100" />
+          </span>
+          <span className={`flex h-full min-w-0 pl-3 pr-2 ${compact ? "items-center gap-2" : "flex-col justify-start pt-1.5"}`}>
+            <span className="flex min-w-0 items-center gap-1.5">
+              {done && <Check size={13} className="shrink-0 text-muted" />}
+              <span className={`truncate text-[13px] font-semibold leading-5 ${done ? "text-muted line-through" : ""}`}>{period.title}</span>
+              {period.recurrenceRule && <Repeat2 size={12} className="shrink-0 text-muted" aria-label="Repeats" />}
+              {current && !compact && <span className="shrink-0 rounded-full bg-current px-1.5 text-[10px] font-bold leading-4 text-surface">Now</span>}
+            </span>
+            <span className={`truncate text-[11.5px] tabular-nums ${drag ? "font-semibold text-ink" : "text-muted"} ${compact ? "shrink-0" : ""}`}>
+              {timeText}
+              {!compact && !drag && <span> · {period.category}{period.linkedTaskCount ? ` · ${period.linkedTaskCount} ${period.linkedTaskCount === 1 ? "task" : "tasks"}` : ""}</span>}
+              {drag && <span> · {durationLabel((endMs - startMs) / 60_000)}</span>}
+            </span>
+          </span>
+          <span className="absolute inset-x-0 bottom-0 z-10 h-1.5 cursor-ns-resize" onPointerDown={(event) => beginPointer("end", event)} aria-hidden="true">
+            <span className="mx-auto mt-[1px] block h-[3px] w-7 rounded-full bg-ink/50 opacity-0 transition-opacity group-hover:opacity-100" />
+          </span>
         </button>
       </ContextMenu.Trigger>
-      <ContextMenu.Content className="z-50 min-w-48 rounded-[12px] border border-line bg-panel p-1 shadow-panel">
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface" onSelect={onEdit}>Edit</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface" onSelect={onDuplicate}>Duplicate</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface">Add linked task</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface">Mark complete</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface">Move to tomorrow</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] outline-none hover:bg-surface">Change color</ContextMenu.Item>
-        <ContextMenu.Item className="rounded-[8px] px-3 py-2 text-[13px] text-urgent outline-none hover:bg-urgent/10" onSelect={onDelete}>Delete</ContextMenu.Item>
-      </ContextMenu.Content>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className="anim-menu z-50 min-w-44 rounded-[12px] border border-line bg-panel p-1 shadow-[0_14px_34px_rgba(0,0,0,.45)]">
+          <ContextMenu.Item className={item} onSelect={onEdit}><Pencil size={14} className="text-muted" /> Edit</ContextMenu.Item>
+          <ContextMenu.Item className={item} onSelect={onDuplicate}><Copy size={14} className="text-muted" /> Duplicate</ContextMenu.Item>
+          <ContextMenu.Item className={item} onSelect={onTomorrow}><ArrowRight size={14} className="text-muted" /> Move to next day</ContextMenu.Item>
+          <ContextMenu.Separator className="my-1 h-px bg-line" />
+          <ContextMenu.Item className={`${item} text-urgent data-[highlighted]:bg-urgent/10`} onSelect={onDelete}><Trash2 size={14} /> Delete</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
     </ContextMenu.Root>
   );
 }
 
-function snapTo(value: number, interval: number) {
-  return Math.round(value / interval) * interval;
-}
+type DetailProps = {
+  loading: boolean;
+  /** Nothing is planned on the day being shown. */
+  emptyDay: boolean;
+  period: TimePeriod | null;
+  tasks: Task[];
+  timezone: string;
+  now: number;
+  onUnlinkTask: (task: Task, periodID: string) => void;
+  onEdit: (period: TimePeriod) => void;
+  onDuplicate: (period: TimePeriod) => void;
+  onDelete: (period: TimePeriod) => void;
+  onAdd: () => void;
+};
 
-function periodTopForDay(period: TimePeriod, timezone: string) {
-  return zonedHourPosition(period.startAtUtc, timezone) * hourHeight;
-}
-
-function layoutOverlappingPeriods(periods: TimePeriod[]) {
-  const sorted = [...periods].sort((a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc));
-  const result: Record<string, { lane: number; lanes: number }> = {};
-  let group: TimePeriod[] = [];
-  let groupEnd = 0;
-  const flush = () => {
-    if (!group.length) return;
-    const laneEnds: number[] = [];
-    const assigned = new Map<string, number>();
-    for (const period of group) {
-      const start = Date.parse(period.startAtUtc);
-      const lane = laneEnds.findIndex((end) => end <= start);
-      const resolvedLane = lane === -1 ? laneEnds.length : lane;
-      laneEnds[resolvedLane] = Date.parse(period.endAtUtc);
-      assigned.set(period.id, resolvedLane);
-    }
-    const lanes = Math.max(1, laneEnds.length);
-    for (const period of group) result[period.id] = { lane: assigned.get(period.id) ?? 0, lanes };
-    group = [];
-    groupEnd = 0;
-  };
-  for (const period of sorted) {
-    const start = Date.parse(period.startAtUtc);
-    const end = Date.parse(period.endAtUtc);
-    if (group.length && start >= groupEnd) flush();
-    group.push(period);
-    groupEnd = Math.max(groupEnd, end);
+function PeriodDetail({ loading, emptyDay, period, tasks, timezone, now, onUnlinkTask, onEdit, onDuplicate, onDelete, onAdd }: DetailProps) {
+  if (loading) {
+    return (
+      <aside className="h-full min-h-0 space-y-3 rounded-[14px] border border-line bg-panel p-4 shadow-panel" aria-busy="true">
+        <div className="skeleton h-6 w-2/3" />
+        <div className="skeleton h-4 w-1/2" />
+        <div className="skeleton h-24 w-full" />
+        <div className="skeleton h-16 w-full" />
+      </aside>
+    );
   }
-  flush();
-  return result;
-}
-
-function PeriodDetail({ period, allPeriods, tasks, timezone, onUnlinkTask, onEdit, onDelete }: { period: TimePeriod | null; allPeriods: TimePeriod[]; tasks: Task[]; timezone: string; onUnlinkTask: (task: Task, periodID: string) => void; onEdit: (period: TimePeriod) => void; onDelete: (period: TimePeriod) => void }) {
-  const linkedTasks = period ? tasks.filter((task) => task.linkedPeriodIds.includes(basePeriodID(period.id))) : [];
+  if (!period) {
+    return (
+      <aside className="flex h-full min-h-0 flex-col items-center justify-center gap-3 rounded-[14px] border border-line bg-panel p-6 text-center shadow-panel">
+        <CalendarClock size={30} strokeWidth={1.5} className="text-muted/60" />
+        <div className="text-[13px] text-muted">{emptyDay ? "Nothing planned" : "No period selected"}</div>
+        <button className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] border border-line px-3 py-1.5 text-[13px] transition hover:bg-surface" onClick={onAdd}><Plus size={14} /> Add period</button>
+      </aside>
+    );
+  }
+  const linkedTasks = tasks.filter((task) => task.linkedPeriodIds.includes(basePeriodID(period.id)));
+  const startMs = Date.parse(period.startAtUtc);
+  const endMs = Date.parse(period.endAtUtc);
+  const state = period.status === "completed" ? "Done" : period.status === "skipped" ? "Skipped" : startMs <= now && now < endMs ? "Now" : endMs <= now ? "Past" : "Upcoming";
+  const sameDay = formatZoned(period.startAtUtc, timezone, "yyyy-MM-dd") === formatZoned(period.endAtUtc, timezone, "yyyy-MM-dd");
+  const description = contentToPlain(period.description);
+  const notes = contentToPlain(period.notes);
   return (
-    <aside className="scroll-smooth-ui h-full min-h-0 overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">
-      <h2 className="text-[16px] font-semibold">Period details</h2>
-      {!period ? <p className="mt-2 text-[13px] text-muted">No period selected</p> : (
-        <div className="mt-4">
-          <div className="rounded-[12px] border border-line bg-surface p-4" style={{ borderLeft: `4px solid ${period.color}` }}>
-            <div className="mb-2 flex items-center gap-2">
-              <span className="rounded bg-current/10 px-2 py-0.5 text-[11px] font-medium text-current">{period.status}</span>
-              <span className="rounded bg-panel px-2 py-0.5 text-[11px] text-muted">{period.category}</span>
-            </div>
-            <h3 className="break-words text-[18px] font-semibold leading-6">{period.title}</h3>
-            <dl className="mt-4 space-y-3 text-[13px]">
-              <Detail label="Time" value={`${formatZoned(period.startAtUtc, timezone, "MMM d, h:mm a")} - ${formatZoned(period.endAtUtc, timezone, "h:mm a")}`} />
-              <Detail label="Duration" value={`${Math.round(differenceInMinutes(new Date(period.endAtUtc), new Date(period.startAtUtc)) / 15) * 15} min`} />
-              <Detail label="Timezone" value={period.sourceTimezone} />
-              <Detail label="Repeat" value={repeatLabel(period, allPeriods)} />
-              <Detail label="Linked tasks" value={String(period.linkedTaskCount)} />
-            </dl>
-            <ReadOnlyTextBlock title="Description" value={period.description} empty="No description added yet." />
-            <ReadOnlyTextBlock title="Notes" value={period.notes} empty="No notes added yet." />
+    <aside className="scroll-smooth-ui h-full min-h-0 overflow-auto rounded-[14px] border border-line bg-panel shadow-panel">
+      <div key={period.id} className="anim-fade">
+        <div className="border-b border-line p-4" style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${period.color} 16%, transparent), transparent)` }}>
+          <div className="mb-2 flex items-center gap-1.5">
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${state === "Now" ? "bg-current text-surface" : "bg-surface text-muted"}`}>{state}</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2 py-0.5 text-[11px] text-muted"><span className="h-2 w-2 rounded-full" style={{ background: period.color }} />{period.category}</span>
+            <span className="flex-1" />
+            <IconButton label="Edit (E)" onClick={() => onEdit(period)}><Pencil size={14} /></IconButton>
+            <IconButton label="Duplicate" onClick={() => onDuplicate(period)}><Copy size={14} /></IconButton>
+            <IconButton label="Delete (Del)" tone="urgent" onClick={() => onDelete(period)}><Trash2 size={14} /></IconButton>
           </div>
-          <div className="mt-4 rounded-[12px] border border-line bg-surface p-4">
-            <h3 className="text-[13px] font-semibold uppercase text-muted">Linked tasks</h3>
-            <div className="scroll-smooth-ui mt-3 max-h-72 space-y-2 overflow-auto pr-1">
-              {linkedTasks.map((task) => (
-                <div key={task.id} className="rounded-[10px] border border-line bg-panel p-3">
-                  <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{task.title}</span>
-                    <span className="rounded bg-surface px-2 py-0.5 text-[11px] text-muted">{task.priority}</span>
-                    <button className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-muted hover:bg-urgent/10 hover:text-urgent" onClick={() => onUnlinkTask(task, basePeriodID(period.id))} aria-label={`Remove ${task.title}`}>
-                      <X size={14} />
-                    </button>
-                  </div>
-                  <div className="mt-1 line-clamp-2 text-[12px] text-muted">{contentToPlain(task.content) || "No content added yet."}</div>
-                  <div className="mt-2 text-[11px] uppercase text-muted">{task.status}</div>
-                </div>
-              ))}
-              {!linkedTasks.length && <div className="rounded-[10px] border border-dashed border-line p-3 text-[13px] text-muted">No tasks linked to this period yet.</div>}
-            </div>
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] bg-accent px-3 py-2 font-semibold text-surface" onClick={() => onEdit(period)}><Edit3 size={15} /> Edit</button>
-            <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] border border-urgent/30 px-3 py-2 text-urgent hover:bg-urgent/10" onClick={() => onDelete(period)}><Trash2 size={15} /> Delete</button>
+          <h2 className="break-words text-[18px] font-semibold leading-6">{period.title}</h2>
+          <div className="mt-3 space-y-1.5 text-[13px]">
+            <InfoRow icon={<Clock3 size={14} />}>
+              <span className="tabular-nums">{formatZoned(period.startAtUtc, timezone, "EEE, MMM d · h:mm a")} – {formatZoned(period.endAtUtc, timezone, sameDay ? "h:mm a" : "MMM d, h:mm a")}</span>
+              <span className="text-muted"> · {durationLabel((endMs - startMs) / 60_000)}</span>
+            </InfoRow>
+            {period.recurrenceRule && <InfoRow icon={<Repeat2 size={14} />}>{repeatLabel(period)}</InfoRow>}
+            {period.sourceTimezone !== timezone && <InfoRow icon={<Globe size={14} />}>{period.sourceTimezone}</InfoRow>}
           </div>
         </div>
-      )}
+        <div className="space-y-4 p-4">
+          {description && <TextSection title="Description" value={period.description} />}
+          {notes && <TextSection title="Notes" value={period.notes} />}
+          <section>
+            <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted"><ListChecks size={13} /> Tasks{linkedTasks.length ? ` · ${linkedTasks.length}` : ""}</h3>
+            <div className="space-y-1.5">
+              {linkedTasks.map((task) => (
+                <div key={task.id} className="group/task flex items-start gap-2 rounded-[10px] border border-line bg-surface/60 px-3 py-2 transition hover:border-muted/60">
+                  <div className="min-w-0 flex-1">
+                    <div className={`truncate text-[13px] font-medium ${task.status === "completed" ? "text-muted line-through" : ""}`}>{task.title}</div>
+                    {contentToPlain(task.content) && <div className="mt-0.5 line-clamp-2 text-[12px] text-muted">{contentToPlain(task.content)}</div>}
+                  </div>
+                  <span className="mt-0.5 shrink-0 rounded bg-panel px-1.5 py-0.5 text-[10px] uppercase text-muted">{task.priority}</span>
+                  <button className="focus-ring -mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-muted opacity-0 transition hover:bg-urgent/10 hover:text-urgent focus-visible:opacity-100 group-hover/task:opacity-100" onClick={() => onUnlinkTask(task, basePeriodID(period.id))} aria-label={`Unlink ${task.title}`} title="Unlink">
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+              {!linkedTasks.length && <div className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[12px] text-muted">No linked tasks</div>}
+            </div>
+          </section>
+        </div>
+      </div>
     </aside>
   );
 }
 
-function ReadOnlyTextBlock({ title, value, empty }: { title: string; value?: string | null; empty: string }) {
+function TextSection({ title, value }: { title: string; value?: string | null }) {
   return (
-    <section className="mt-4 rounded-[10px] border border-line bg-panel p-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</div>
-      {contentToPlain(value) ? (
-        <RichTextView value={value} className="scroll-smooth-ui mt-2 max-h-40 overflow-auto break-words text-[13px] leading-5 text-ink" />
-      ) : (
-        <div className="mt-2 text-[13px] leading-5 text-muted">{empty}</div>
-      )}
+    <section>
+      <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      <RichTextView value={value} className="break-words text-[13px] leading-5 text-ink" />
     </section>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
-  return <div className="flex justify-between gap-4 border-t border-line pt-3"><dt className="text-muted">{label}</dt><dd className="text-right text-ink">{value}</dd></div>;
+function InfoRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return <div className="flex items-start gap-2"><span className="mt-[3px] shrink-0 text-muted">{icon}</span><span className="min-w-0">{children}</span></div>;
 }
 
-function ToolbarIcon({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return <button className="focus-ring rounded-[10px] border border-line bg-panel p-2 hover:bg-surface" onClick={onClick}>{children}</button>;
-}
-
-function DeletePeriodDialog({ period, timezone, onClose, onDelete }: { period: TimePeriod | null; timezone: string; onClose: () => void; onDelete: (scope: "this" | "following" | "series") => void }) {
-  const isRepeating = Boolean(period?.recurrenceRule);
+function IconButton({ label, tone, onClick, children }: { label: string; tone?: "urgent"; onClick: () => void; children: ReactNode }) {
   return (
-    <Dialog.Root open={Boolean(period)} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-[14px] border border-line bg-panel p-5 shadow-panel">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Dialog.Title className="text-[18px] font-semibold">Delete period</Dialog.Title>
-              <Dialog.Description className="mt-2 text-[13px] leading-5 text-muted">
-                {isRepeating ? "This is a repeating timeline. Choose how much of the series should be deleted." : "Delete this timeline period? This action cannot be undone."}
-              </Dialog.Description>
-            </div>
-            <button className="focus-ring rounded-[8px] p-2 hover:bg-surface" onClick={onClose} aria-label="Close"><X size={16} /></button>
-          </div>
-          {period && (
-            <div className="mt-4 rounded-[12px] border border-line bg-surface p-3">
-              <div className="truncate font-semibold">{period.title}</div>
-              <div className="mt-1 text-[12px] text-muted">{formatZoned(period.startAtUtc, timezone, "MMM d, h:mm a")} - {formatZoned(period.endAtUtc, timezone, "h:mm a")}</div>
-            </div>
-          )}
-          <div className="mt-5 flex flex-col gap-2">
-            {isRepeating ? (
-              <>
-                <button className="focus-ring rounded-[10px] border border-line px-3 py-2 text-left hover:bg-surface" onClick={() => onDelete("this")}>This timeline</button>
-                <button className="focus-ring rounded-[10px] border border-line px-3 py-2 text-left hover:bg-surface" onClick={() => onDelete("following")}>This and following timelines</button>
-                <button className="focus-ring rounded-[10px] bg-urgent px-3 py-2 text-left text-white hover:bg-urgent/90" onClick={() => onDelete("series")}>All timelines</button>
-              </>
-            ) : (
-              <button className="focus-ring rounded-[10px] bg-urgent px-3 py-2 text-white hover:bg-urgent/90" onClick={() => onDelete("series")}>Delete period</button>
-            )}
-            <button className="focus-ring rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={onClose}>Cancel</button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <button className={`focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted transition ${tone === "urgent" ? "hover:bg-urgent/10 hover:text-urgent" : "hover:bg-surface hover:text-ink"}`} onClick={onClick} aria-label={label} title={label}>
+      {children}
+    </button>
   );
 }
 
-function MoveScopeDialog({ move, timezone, onClose, onApply }: { move: { period: TimePeriod; payload: PeriodMovePayload } | null; timezone: string; onClose: () => void; onApply: (scope: "this" | "following" | "series") => void }) {
+type ScopeDialogProps = {
+  open: boolean;
+  title: string;
+  tone: "accent" | "urgent";
+  period: TimePeriod | null;
+  range: { startAtUtc: string; endAtUtc: string } | null;
+  timezone: string;
+  confirmLabel: string;
+  onClose: () => void;
+  onPick: (scope: Scope) => void;
+};
+
+/** Confirms a delete or a move. A repeating period also asks how much of the series it applies to. */
+function ScopeDialog({ open, title, tone, period, range, timezone, confirmLabel, onClose, onPick }: ScopeDialogProps) {
+  // Keep showing the period while the dialog animates away.
+  const [shown, setShown] = useState<{ period: TimePeriod; range: { startAtUtc: string; endAtUtc: string } } | null>(null);
+  useEffect(() => {
+    if (period && range) setShown({ period, range });
+  }, [period?.id, range?.startAtUtc, range?.endAtUtc]);
+  const repeating = Boolean(shown?.period.recurrenceRule);
+  const strong = tone === "accent" ? "bg-accent font-semibold text-surface" : "bg-urgent font-semibold text-white";
+  const plain = "focus-ring rounded-[10px] border border-line px-3 py-2 text-[13px] transition hover:bg-surface";
   return (
-    <Dialog.Root open={Boolean(move)} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-[14px] border border-line bg-panel p-5 shadow-panel">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Dialog.Title className="text-[18px] font-semibold">Update repeating period</Dialog.Title>
-              <Dialog.Description className="mt-2 text-[13px] leading-5 text-muted">
-                Choose how this move or resize should apply to the repeated timeline.
-              </Dialog.Description>
-            </div>
-            <button className="focus-ring rounded-[8px] p-2 hover:bg-surface" onClick={onClose} aria-label="Close"><X size={16} /></button>
-          </div>
-          {move && (
-            <div className="mt-4 rounded-[12px] border border-line bg-surface p-3">
-              <div className="truncate font-semibold">{move.period.title}</div>
-              <div className="mt-1 text-[12px] text-muted">
-                {formatZoned(move.payload.startAtUtc, timezone, "MMM d, h:mm a")} - {formatZoned(move.payload.endAtUtc, timezone, "h:mm a")}
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px]" />
+        <Dialog.Content className="anim-dialog fixed left-1/2 top-1/2 z-50 w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-[16px] border border-line bg-panel p-5 shadow-[0_24px_60px_rgba(0,0,0,.45)]" aria-describedby={undefined}>
+          <Dialog.Title className="text-[16px] font-semibold">{title}</Dialog.Title>
+          {shown && (
+            <div className="mt-3 flex items-center gap-3 rounded-[12px] border border-line bg-surface/70 p-3">
+              <span className="h-9 w-1 shrink-0 rounded-full" style={{ background: shown.period.color }} />
+              <div className="min-w-0">
+                <div className="truncate text-[14px] font-semibold">{shown.period.title}</div>
+                <div className="mt-0.5 text-[12px] tabular-nums text-muted">{formatZoned(shown.range.startAtUtc, timezone, "EEE, MMM d · h:mm a")} – {formatZoned(shown.range.endAtUtc, timezone, "h:mm a")}</div>
               </div>
             </div>
           )}
-          <div className="mt-5 flex flex-col gap-2">
-            <button className="focus-ring rounded-[10px] border border-line px-3 py-2 text-left hover:bg-surface" onClick={() => onApply("this")}>This timeline</button>
-            <button className="focus-ring rounded-[10px] border border-line px-3 py-2 text-left hover:bg-surface" onClick={() => onApply("following")}>This and following timelines</button>
-            <button className="focus-ring rounded-[10px] bg-accent px-3 py-2 text-left font-semibold text-surface hover:bg-accent/90" onClick={() => onApply("series")}>All timelines</button>
-            <button className="focus-ring rounded-[10px] border border-line px-3 py-2 hover:bg-surface" onClick={onClose}>Cancel</button>
-          </div>
+          {repeating ? (
+            <div className="mt-4 grid gap-2">
+              <button className={`${plain} text-left`} onClick={() => onPick("this")} autoFocus>Only this one</button>
+              <button className={`${plain} text-left`} onClick={() => onPick("following")}>This and later ones</button>
+              <button className={`focus-ring rounded-[10px] px-3 py-2 text-left text-[13px] transition hover:brightness-110 ${strong}`} onClick={() => onPick("series")}>All of them</button>
+              <button className="focus-ring mt-1 rounded-[10px] px-3 py-2 text-[13px] text-muted transition hover:bg-surface hover:text-ink" onClick={onClose}>Cancel</button>
+            </div>
+          ) : (
+            <div className="mt-5 flex justify-end gap-2">
+              <button className={plain} onClick={onClose}>Cancel</button>
+              <button className={`focus-ring rounded-[10px] px-3.5 py-2 text-[13px] transition hover:brightness-110 ${strong}`} onClick={() => onPick("series")} autoFocus>{confirmLabel}</button>
+            </div>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -461,27 +671,22 @@ function basePeriodID(id: string) {
   return id.split("#occ#")[0];
 }
 
+/** Occurrences of a series do not all carry the rule; give each one its series' rule. */
 function hydrateSeriesPeriod(period: TimePeriod, allPeriods: TimePeriod[]) {
   if (period.recurrenceRule) return period;
-  const periodBaseID = basePeriodID(period.id);
-  const seriesMember = allPeriods.find((candidate) => basePeriodID(candidate.id) === periodBaseID && candidate.recurrenceRule);
-  const inferredRule = seriesMember?.recurrenceRule ?? inferredRecurrenceRule(period, allPeriods);
+  const inferredRule = inferredRecurrenceRule(period, allPeriods);
   return inferredRule ? { ...period, recurrenceRule: inferredRule } : period;
 }
 
-function hydrateNullablePeriod(period: TimePeriod | null, allPeriods: TimePeriod[]) {
-  return period ? hydrateSeriesPeriod(period, allPeriods) : null;
-}
-
-function repeatLabel(period: TimePeriod, allPeriods: TimePeriod[] = []) {
-  const rule = period.recurrenceRule ?? inferredRecurrenceRule(period, allPeriods);
+function repeatLabel(period: TimePeriod) {
+  const rule = period.recurrenceRule;
   if (!rule || rule.frequency === "none") return "Does not repeat";
   const every = rule.intervalCount > 1 ? `Every ${rule.intervalCount} ` : "Every ";
   if (rule.frequency === "daily") return `${every}${rule.intervalCount > 1 ? "days" : "day"}`;
   if (rule.frequency === "weekdays") return "Every weekday";
   if (rule.frequency === "weekly") return `${every}${rule.intervalCount > 1 ? "weeks" : "week"}`;
   if (rule.frequency === "monthly") return `${every}${rule.intervalCount > 1 ? "months" : "month"}`;
-  return "Custom repeat";
+  return "Repeats";
 }
 
 function inferredRecurrenceRule(period: TimePeriod, allPeriods: TimePeriod[]) {
