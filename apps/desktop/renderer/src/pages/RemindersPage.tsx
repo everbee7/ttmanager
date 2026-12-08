@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IntervalReminder, ReminderRuntimeStatus } from "@shared/contracts";
 import { getSnapshot, hasDesktopRuntime, updateSettings } from "@/lib/api";
 import { DesktopOnlyNotice, PageHeader, Switch, formatClock } from "@/components/ui";
+import { TimeField } from "@/components/DateTimeFields";
 
 const DAYS = [
   { short: "S", name: "Sunday" },
@@ -175,9 +176,9 @@ function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { remind
 
         {hasHours ? (
           <div className="flex items-center gap-1">
-            <input className="input w-[100px] px-2 py-1 text-[13px]" type="time" value={reminder.activeStart} onChange={(event) => onChange({ activeStart: event.target.value })} aria-label="From" title="From" />
+            <TimeField className="w-[116px]" inputClassName="py-1 text-[13px]" label="From" step={30} value={reminder.activeStart} onChange={(activeStart) => onChange({ activeStart })} />
             <span className="text-muted">–</span>
-            <input className="input w-[100px] px-2 py-1 text-[13px]" type="time" value={reminder.activeEnd} onChange={(event) => onChange({ activeEnd: event.target.value })} aria-label="Until" title="Until" />
+            <TimeField className="w-[116px]" inputClassName="py-1 text-[13px]" label="Until" step={30} value={reminder.activeEnd} onChange={(activeEnd) => onChange({ activeEnd })} />
             <IconButton label="All day" onClick={() => onChange({ activeStart: "", activeEnd: "" })}><X size={13} /></IconButton>
           </div>
         ) : (
