@@ -163,6 +163,8 @@ button {
 .anim-popover { transform-origin: var(--radix-popover-content-transform-origin); }
 .anim-popover[data-state="open"] { animation: ui-popover 0.14s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .anim-popover[data-state="closed"] { animation: ui-popover-out 0.1s ease-in forwards; }
+/* Lists inside popovers: a slim scrollbar without arrows. */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: hsl(var(--line)) transparent; }
 /* Page changes fade in; no movement, so fixed children stay where they are. */
 .anim-page { animation: ui-fade 0.16s ease-out; }
 /* Rows and cards that arrive one after another. */
