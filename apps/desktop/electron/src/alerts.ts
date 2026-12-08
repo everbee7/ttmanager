@@ -167,6 +167,10 @@ function alertHtmlURL(spec: AlertSpec) {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
   <title>TT Manager Alarm</title>
   <style>
+    /* The alarm must stay usable even when the browser's built-in styles are missing. */
+    head, title, meta, style, script { display: none; }
+    main, div, h1 { display: block; }
+    button { text-align: center; }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; font-family: "Segoe UI Variable", "Segoe UI", sans-serif; color: #f8fafc;
       background: radial-gradient(circle at top left, rgba(255, 153, 0, .22), transparent 34%), #0b0d16; display: grid; place-items: center; }
