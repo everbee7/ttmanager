@@ -43,13 +43,13 @@ export function smartStepFor(task: Task, visible: Set<string>, bounds: DayBounds
 
 /**
  * Column a task is shown in. Completed tasks prefer Done; otherwise a task
- * placed in a custom column stays there; then the automatic rules; and finally
- * the first column (skipping Done for open tasks).
+ * placed in a column by hand (custom or built-in) stays there; then the
+ * automatic rules; and finally the first column (skipping Done for open tasks).
  */
 export function stepForTask(task: Task, steps: BoardStep[], bounds: DayBounds): string {
   const shown = visibleSteps(steps);
   const visible = new Set(shown.map((step) => step.id));
-  const inCustom = Boolean(task.stepId && shown.some((step) => step.id === task.stepId && step.kind === "custom"));
+  const inCustom = Boolean(task.stepId && shown.some((step) => step.id === task.stepId && step.id !== "done"));
   if (task.status === "completed" && visible.has("done")) return "done";
   if (inCustom) return task.stepId as string;
   const smart = smartStepFor(task, visible, bounds);
