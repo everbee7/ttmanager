@@ -117,16 +117,15 @@ func normalizeBoardSteps(steps []BoardStep) ([]BoardStep, error) {
 	return out, nil
 }
 
-// clearOrphanedTaskSteps detaches tasks from custom steps that were deleted, so
-// they fall back to the smart steps. Hidden steps keep their tasks.
+// clearOrphanedTaskSteps detaches tasks from steps that were deleted, so they
+// fall back to the smart rules. Hidden steps keep their tasks. A task can be
+// placed by hand in a built-in step as well as in a custom one.
 func clearOrphanedTaskSteps(tx *sql.Tx, steps []BoardStep) error {
 	active := []any{}
 	placeholders := []string{}
 	for _, step := range steps {
-		if step.Kind == "custom" {
-			active = append(active, step.ID)
-			placeholders = append(placeholders, "?")
-		}
+		active = append(active, step.ID)
+		placeholders = append(placeholders, "?")
 	}
 	query := `UPDATE tasks SET step_id=NULL WHERE step_id IS NOT NULL`
 	if len(placeholders) > 0 {
