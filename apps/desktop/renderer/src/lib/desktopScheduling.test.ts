@@ -65,6 +65,25 @@ describe("interval reminders", () => {
     expect(fired).toHaveLength(2);
   });
 
+  it("waits a new random time between the two limits on every round", () => {
+    const fired: number[] = [];
+    const rolls = [0, 1, 0.5];
+    let now = Date.UTC(2026, 10, 30, 10);
+    let started = now;
+    const scheduler = new IntervalReminderScheduler(() => fired.push((now - started) / MIN), () => rolls.shift() ?? 0);
+    scheduler.setReminders([reminder({ onlyWhenActive: false, intervalMinutes: 10, maxIntervalMinutes: 20 })]);
+    scheduler.tick(present, now);
+    for (let round = 0; round < 3; round++) {
+      started = now;
+      for (let i = 0; i < 25 * 4 && fired.length === round; i++) {
+        now += 15_000;
+        scheduler.tick(present, now);
+      }
+      scheduler.acknowledge("break");
+    }
+    expect(fired).toEqual([10, 20, 15]);
+  });
+
   it("stays quiet when muted or disabled", () => {
     const fired: string[] = [];
     const scheduler = new IntervalReminderScheduler((item) => fired.push(item.id));
