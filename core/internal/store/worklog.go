@@ -23,6 +23,8 @@ type IntervalReminder struct {
 	Title           string `json:"title"`
 	Message         string `json:"message"`
 	IntervalMinutes int    `json:"intervalMinutes"`
+	// Above IntervalMinutes: each round waits a random time between the two. 0: fixed interval.
+	MaxIntervalMinutes int `json:"maxIntervalMinutes"`
 	Enabled         bool   `json:"enabled"`
 	OnlyWhenActive  bool   `json:"onlyWhenActive"`
 	ActiveStart     string `json:"activeStart"`
@@ -87,6 +89,9 @@ func normalizeIntervalReminders(reminders []IntervalReminder) ([]IntervalReminde
 		}
 		if reminder.IntervalMinutes < 1 || reminder.IntervalMinutes > 24*60 {
 			return nil, errors.New("reminder interval must be between 1 and 1440 minutes")
+		}
+		if reminder.MaxIntervalMinutes != 0 && (reminder.MaxIntervalMinutes <= reminder.IntervalMinutes || reminder.MaxIntervalMinutes > 24*60) {
+			return nil, errors.New("reminder random range must end after the interval and within 1440 minutes")
 		}
 		if reminder.ActiveStart != "" && !clockPattern.MatchString(reminder.ActiveStart) {
 			return nil, errors.New("invalid reminder start time")

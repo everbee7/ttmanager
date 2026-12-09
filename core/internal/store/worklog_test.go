@@ -90,6 +90,17 @@ func TestIntervalReminderSettings(t *testing.T) {
 	if err := s.UpdateSettings(map[string]any{"intervalReminders": bad}); err == nil {
 		t.Fatal("expected zero interval to be rejected")
 	}
+	badRange := []any{map[string]any{"id": "x", "title": "X", "intervalMinutes": 10, "maxIntervalMinutes": 10}}
+	if err := s.UpdateSettings(map[string]any{"intervalReminders": badRange}); err == nil {
+		t.Fatal("expected a random range that does not end after the interval to be rejected")
+	}
+	random := []any{map[string]any{"id": "x", "title": "X", "intervalMinutes": 10, "maxIntervalMinutes": 25}}
+	if err := s.UpdateSettings(map[string]any{"intervalReminders": random}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.settings().IntervalReminders; len(got) != 1 || got[0].MaxIntervalMinutes != 25 {
+		t.Fatalf("unexpected random reminder: %+v", got)
+	}
 	badTime := []any{map[string]any{"id": "x", "title": "X", "intervalMinutes": 5, "activeStart": "25:00"}}
 	if err := s.UpdateSettings(map[string]any{"intervalReminders": badTime}); err == nil {
 		t.Fatal("expected bad time to be rejected")
