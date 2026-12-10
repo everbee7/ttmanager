@@ -332,6 +332,34 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		}
 	case "note.emptyTrash":
 		writeOK(w, map[string]bool{"emptied": true}, s.EmptyNoteTrash())
+	case "plan.list":
+		var input struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		if len(req.Payload) == 0 || decode(w, req.Payload, &input) {
+			data, err := s.ListPlanItems(input.From, input.To)
+			writeOK(w, data, err)
+		}
+	case "plan.create":
+		var input store.PlanItemInput
+		if decode(w, req.Payload, &input) {
+			data, err := s.CreatePlanItem(input)
+			writeOK(w, data, err)
+		}
+	case "plan.update":
+		var input store.PlanItemPatch
+		if decode(w, req.Payload, &input) {
+			data, err := s.UpdatePlanItem(input)
+			writeOK(w, data, err)
+		}
+	case "plan.delete":
+		var input struct {
+			ID string `json:"id"`
+		}
+		if decode(w, req.Payload, &input) {
+			writeOK(w, map[string]bool{"deleted": true}, s.DeletePlanItem(input.ID))
+		}
 	case "activity.record":
 		var input store.ActivitySession
 		if decode(w, req.Payload, &input) {
@@ -384,7 +412,7 @@ func mirrorAfterRPC(svc appService, requestType string) {
 	case "snapshot", "templates.list", "reminders.due", "settings.get", "activity.record", "activity.list", "activity.delete":
 		return
 	}
-	if strings.HasPrefix(requestType, "window.") || strings.HasPrefix(requestType, "note.") {
+	if strings.HasPrefix(requestType, "window.") || strings.HasPrefix(requestType, "note.") || strings.HasPrefix(requestType, "plan.") {
 		return
 	}
 	snapshot, err := (*svc.store).Snapshot()
