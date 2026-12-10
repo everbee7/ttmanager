@@ -11,10 +11,10 @@ import type { ColorHistory } from "./colorHistory";
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
 type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; clickThrough: boolean; x: number; y: number; width: number; height: number };
 
@@ -25,7 +25,8 @@ type OsdOptions = { target?: TargetWindow; area?: Rectangle; percent?: number; d
  * Global shortcuts. Window tools act on whichever window has focus: keep it on
  * top, make it click-through, change its opacity, copy its text or a screenshot,
  * or reset it. Screen tools work anywhere: read or capture a dragged region,
- * pin it on screen, pick a colour, or open the clipboard history.
+ * pin it on screen, pick a colour, open the clipboard history, or bring this
+ * app to the front.
  * The Go service does the Win32 work; this class owns the hotkeys and feedback.
  */
 export class WindowTools {
@@ -196,6 +197,10 @@ export class WindowTools {
         clipboard.writeImage(pick.image);
         const size = pick.image.getSize();
         return this.osd.show("image", `Screenshot copied · ${size.width}×${size.height}`, { area: pick.bounds });
+      }
+      case "showApp": {
+        this.tools.toggleApp();
+        return;
       }
       case "newNote": {
         await this.tools.notes.newSticky();

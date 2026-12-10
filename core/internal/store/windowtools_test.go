@@ -60,6 +60,14 @@ func TestWindowToolsUpgradeFillsNewTools(t *testing.T) {
 	if old.Hotkeys.ColorPick != "Ctrl+Alt+I" || old.Hotkeys.RegionText != "Ctrl+Alt+X" || !old.HideFromCapture || !old.ClipboardHistory || old.ColorFormat != "hex" {
 		t.Fatalf("new tools did not get defaults: %+v", old)
 	}
+	if old.Hotkeys.ShowApp != "Ctrl+Alt+M" {
+		t.Fatalf("the open-app hotkey did not get its default: %+v", old.Hotkeys)
+	}
+	// Settings from version 3: sticky note hotkeys were cleared on purpose and stay cleared.
+	v3 := parseWindowTools(`{"version":3,"enabled":true,"opacityStep":10,"hotkeys":{"pin":"Ctrl+Alt+T","newNote":""}}`)
+	if v3.Hotkeys.NewNote != "" || v3.Hotkeys.ShowApp != "Ctrl+Alt+M" || v3.Version != windowToolsVersion {
+		t.Fatalf("unexpected upgrade from version 3: %+v", v3)
+	}
 	if old.Hotkeys.ClipHistory != "" {
 		t.Fatalf("a default that is already taken must stay unassigned, got %q", old.Hotkeys.ClipHistory)
 	}
