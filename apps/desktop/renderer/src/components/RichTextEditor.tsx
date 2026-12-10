@@ -42,7 +42,11 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
       Placeholder.configure({ placeholder: placeholder ?? "Write something..." })
     ],
     content: initial,
-    editorProps: { attributes: { class: `rich-text rich-text-editor focus:outline-none${fillClass}`, "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" } },
+    editorProps: {
+      // Copied text keeps the lines as written: one line break between lines, not a blank line.
+      clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, "\n", (leaf) => (leaf.type.name === "hardBreak" ? "\n" : "")),
+      attributes: { class: `rich-text rich-text-editor focus:outline-none${fillClass}`, "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" }
+    },
     onUpdate: ({ editor: current }) => onChange(current.getHTML()),
     autofocus: autoFocus ? "end" : false,
     immediatelyRender: true
