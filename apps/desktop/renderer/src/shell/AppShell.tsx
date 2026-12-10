@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from "react-router-dom";
-import { Activity, AppWindow, BellRing, CalendarDays, CheckSquare, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Plus, Timer as TimerIcon } from "lucide-react";
+import { Activity, AppWindow, BellRing, CalendarDays, ListTodo, CheckSquare, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Plus, Timer as TimerIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -13,6 +13,7 @@ import { formatClock } from "@/components/ui";
 
 const nav = [
   { to: "/", label: "Today", icon: LayoutDashboard },
+  { to: "/plan", label: "Plan", icon: ListTodo },
   { to: "/timeline", label: "Timeline", icon: Clock3 },
   { to: "/tasks", label: "Tasks", icon: CheckSquare },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },

@@ -17,6 +17,7 @@ import { ColorsPage } from "./pages/ColorsPage";
 import { OverlayPage } from "./pages/OverlayPage";
 import { StickerPage } from "./pages/StickerPage";
 import { ClipsPage } from "./pages/ClipsPage";
+import { PlanPage } from "./pages/PlanPage";
 import { NotesPage } from "./pages/NotesPage";
 import { StickyNotePage } from "./pages/StickyNotePage";
 import "./styles.css";
@@ -42,6 +43,7 @@ const router = createHashRouter([
     element: <AppShell />,
     children: [
       { index: true, element: <TodayPage /> },
+      { path: "plan", element: <PlanPage /> },
       { path: "timeline", element: <TimelinePage /> },
       { path: "tasks", element: <TasksPage /> },
       { path: "calendar", element: <CalendarPage /> },
