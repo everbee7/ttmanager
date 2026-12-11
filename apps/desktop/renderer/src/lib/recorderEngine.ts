@@ -404,7 +404,7 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
 }
 
 /** Encoder settings this computer accepts: its video chip when it has one for H.264, else the processor. */
-async function videoConfig(width: number, height: number, fps: number, bitrate: number): Promise<VideoEncoderConfig> {
+export async function videoConfig(width: number, height: number, fps: number, bitrate: number): Promise<VideoEncoderConfig> {
   const base: VideoEncoderConfig = { codec: avcCodec(width, height), width, height, bitrate, framerate: fps, avc: { format: "avc" }, bitrateMode: "variable", latencyMode: "quality" };
   const tries: VideoEncoderConfig[] = [
     { ...base, hardwareAcceleration: "prefer-hardware" },
