@@ -18,6 +18,7 @@ import { MediaSettingsStore } from "./mediaSettings";
 import { DisplayMedia } from "./displayMedia";
 import { Recorder } from "./recorder";
 import { Transcriber } from "./transcriber";
+import { VideoEditor } from "./videoEditor";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -110,7 +111,17 @@ const recorder = new Recorder({
   windows: async () => {
     const response = await requestBackend<{ windows: Array<{ x: number; y: number; width: number; height: number }> }>({ type: "window.rects" });
     return response.ok && Array.isArray(response.data.windows) ? response.data.windows : [];
+  },
+  edit: (file) => {
+    showMainWindow();
+    mainWindow?.webContents.send("app:navigate", `/veditor?file=${encodeURIComponent(file)}`);
   }
+});
+const videoEditor = new VideoEditor({
+  isMain: isMainWindow,
+  mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+  recordingsFolder: () => recorder.recordingsFolder(),
+  saved: (file) => recorder.adopt(file)
 });
 let trayListening = false;
 const transcriber: Transcriber = new Transcriber({
@@ -654,7 +665,7 @@ let exitWorkDone = false;
 async function finishBeforeExit() {
   if (exitWorkDone) return;
   exitWorkDone = true;
-  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown(), transcriber.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown(), transcriber.shutdown(), videoEditor.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
 
 async function quitApp() {

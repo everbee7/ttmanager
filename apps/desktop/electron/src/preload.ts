@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 type ApiRequest =
   | { type: "snapshot" }
@@ -168,7 +168,21 @@ contextBridge.exposeInMainWorld("tt", {
     restart: () => ipcRenderer.send("rec:restart"),
     close: () => ipcRenderer.send("rec:close"),
     barSize: (width: number) => ipcRenderer.send("rec:barSize", width),
+    edit: (file: string) => ipcRenderer.send("rec:edit", file),
     onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)
+  },
+  veditor: {
+    choose: () => ipcRenderer.invoke("ved:choose"),
+    open: (file: string) => ipcRenderer.invoke("ved:open", file),
+    /** The place on disk of a file dropped onto the page. */
+    pathOf: (file: File) => webUtils.getPathForFile(file),
+    read: (file: string, offset: number, length: number) => ipcRenderer.invoke("ved:read", file, offset, length),
+    close: (file: string) => ipcRenderer.invoke("ved:close", file),
+    begin: (file: string) => ipcRenderer.invoke("ved:begin", file),
+    chunk: (chunk: Uint8Array, position: number) => ipcRenderer.send("ved:chunk", chunk, position),
+    finish: () => ipcRenderer.invoke("ved:finish"),
+    cancel: () => ipcRenderer.invoke("ved:cancel"),
+    reveal: (file: string) => ipcRenderer.invoke("ved:reveal", file)
   },
   transcriber: {
     state: () => ipcRenderer.invoke("stt:state"),

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 /** What the hidden listening window is told to do. */
 export type ListenCommand =
@@ -129,7 +129,22 @@ declare global {
         restart: () => void;
         close: () => void;
         barSize: (width: number) => void;
+        /** From the recording bar: open the recording in the video editor. */
+        edit: (file: string) => void;
         onCommand: (handler: (command: RecorderCommand) => void) => () => void;
+      };
+      veditor?: {
+        choose: () => Promise<VideoFile | null>;
+        open: (file: string) => Promise<VideoFile | null>;
+        pathOf: (file: File) => string;
+        read: (file: string, offset: number, length: number) => Promise<Uint8Array | null>;
+        close: (file: string) => Promise<void>;
+        /** Starts the edited copy. Resolves with an error text when it could not be started. */
+        begin: (file: string) => Promise<string | null>;
+        chunk: (chunk: Uint8Array, position: number) => void;
+        finish: () => Promise<VideoFile | string>;
+        cancel: () => Promise<void>;
+        reveal: (file: string) => Promise<void>;
       };
       transcriber?: {
         state: () => Promise<TranscriberState>;
