@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AudioLines, FolderOpen, Mic, Monitor, MonitorSpeaker, Music, Pause, Play, Square, Timer, Trash2, Video } from "lucide-react";
+import { AlertTriangle, AudioLines, FolderOpen, Mic, Monitor, MonitorSpeaker, Music, Pause, Play, Square, Timer, Trash2, Video } from "lucide-react";
 import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { DEFAULT_MEDIA_SETTINGS, type MediaSettings, type RecorderSettings, type RecorderState, type RecordingFile } from "@shared/contracts";
+import { DEFAULT_MEDIA_SETTINGS, type MediaSettings, type RecorderSettings, type RecorderState, type RecordingFile, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot } from "@/lib/api";
 import { hotkeyParts } from "@/lib/hotkeys";
 import { formatBytes, formatElapsed } from "@/lib/recorderEngine";
@@ -47,6 +47,33 @@ export function useMediaSettings() {
   return [settings, update] as const;
 }
 
+/** Whether each shortcut is really in force: another program may have taken its keys. */
+export function useHotkeyStates() {
+  const [states, setStates] = useState<WindowToolsState["hotkeys"] | null>(null);
+  useEffect(() => {
+    const bridge = window.tt?.windowTools;
+    if (!bridge) return;
+    let alive = true;
+    const load = () => void bridge.state().then((next) => { if (alive) setStates(next.hotkeys); }).catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  return states;
+}
+
+/** The keys of a shortcut. Keys another program has taken are struck through. */
+export function HotkeyKeys({ hotkey, taken }: { hotkey?: string; taken?: boolean }) {
+  const parts = hotkeyParts(hotkey ?? "");
+  if (!parts.length) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1" title={taken ? "In use by another app" : undefined}>
+      {taken && <AlertTriangle size={13} className="text-amber-400" aria-label="In use by another app" />}
+      {parts.map((part) => <kbd key={part} className={`rounded-[5px] border bg-surface px-1.5 py-0.5 font-sans text-[11px] ${taken ? "border-amber-400/50 text-amber-400 line-through" : "border-line text-muted"}`}>{part}</kbd>)}
+    </span>
+  );
+}
+
 export function RecordPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -57,6 +84,7 @@ export function RecordPage() {
   const set = (patch: Partial<RecorderSettings>) => update({ recorder: patch });
   const { data: snapshot } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
   const hotkeys = snapshot?.settings.windowTools.enabled ? snapshot.settings.windowTools.hotkeys : null;
+  const hotkeyStates = useHotkeyStates();
   const files = useQuery({ queryKey: ["recordings"], queryFn: () => bridge?.files() ?? Promise.resolve([]), enabled: Boolean(bridge) });
   const folder = useQuery({ queryKey: ["recordings", "folder", recorder.folder], queryFn: () => bridge?.folder() ?? Promise.resolve(""), enabled: Boolean(bridge) });
   const [filter, setFilter] = useState<Filter>("all");
@@ -113,8 +141,8 @@ export function RecordPage() {
       <div className="grid max-w-[1080px] grid-cols-[minmax(0,1fr)_340px] items-start gap-4">
         <div className="min-w-0 space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            <StartCard icon={<Video size={22} />} title="Record screen" detail="Area or whole screen" hotkey={hotkeys?.recordScreen} disabled={busy || !bridge} onClick={() => void start("screen")} />
-            <StartCard icon={<Mic size={22} />} title="Record audio" detail={recorder.mic && recorder.systemAudio ? "Microphone and computer" : recorder.mic ? "Microphone" : recorder.systemAudio ? "Computer sound" : "No sound source is on"} hotkey={hotkeys?.recordAudio} disabled={busy || !bridge || (!recorder.mic && !recorder.systemAudio)} onClick={() => void start("audio")} />
+            <StartCard icon={<Video size={22} />} title="Record screen" detail="Area or whole screen" hotkey={hotkeys?.recordScreen} taken={hotkeyStates?.recordScreen === "in-use"} disabled={busy || !bridge} onClick={() => void start("screen")} />
+            <StartCard icon={<Mic size={22} />} title="Record audio" detail={recorder.mic && recorder.systemAudio ? "Microphone and computer" : recorder.mic ? "Microphone" : recorder.systemAudio ? "Computer sound" : "No sound source is on"} hotkey={hotkeys?.recordAudio} taken={hotkeyStates?.recordAudio === "in-use"} disabled={busy || !bridge || (!recorder.mic && !recorder.systemAudio)} onClick={() => void start("audio")} />
           </div>
 
           <section className="rounded-[14px] border border-line bg-panel shadow-panel">
@@ -174,8 +202,7 @@ export function RecordPage() {
   );
 }
 
-function StartCard({ icon, title, detail, hotkey, disabled, onClick }: { icon: React.ReactNode; title: string; detail: string; hotkey?: string; disabled: boolean; onClick: () => void }) {
-  const parts = hotkeyParts(hotkey ?? "");
+function StartCard({ icon, title, detail, hotkey, taken, disabled, onClick }: { icon: React.ReactNode; title: string; detail: string; hotkey?: string; taken?: boolean; disabled: boolean; onClick: () => void }) {
   return (
     <button className="focus-ring group flex items-center gap-3.5 rounded-[14px] border border-line bg-panel p-4 text-left shadow-panel transition hover:border-accent/60 disabled:opacity-50 disabled:hover:border-line" disabled={disabled} onClick={onClick}>
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400 transition group-hover:bg-red-500 group-hover:text-white group-disabled:bg-red-500/10 group-disabled:text-red-400">{icon}</span>
@@ -183,11 +210,7 @@ function StartCard({ icon, title, detail, hotkey, disabled, onClick }: { icon: R
         <span className="block text-[15px] font-semibold">{title}</span>
         <span className="block truncate text-[12px] text-muted">{detail}</span>
       </span>
-      {parts.length > 0 && (
-        <span className="flex shrink-0 gap-1">
-          {parts.map((part) => <kbd key={part} className="rounded-[5px] border border-line bg-surface px-1.5 py-0.5 font-sans text-[11px] text-muted">{part}</kbd>)}
-        </span>
-      )}
+      <HotkeyKeys hotkey={hotkey} taken={taken} />
     </button>
   );
 }
