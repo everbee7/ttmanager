@@ -1,6 +1,6 @@
 {
   "name": "ttmanager",
-  "version": "0.5.9",
+  "version": "1.0.0",
   "private": true,
   "description": "Windows desktop time planner and task manager",
   "main": "apps/desktop/electron/dist/main.cjs",
@@ -14,6 +14,7 @@
     "build:electron": "tsc -p apps/desktop/electron/tsconfig.json && node scripts/rename-electron-cjs.cjs",
     "build:go": "cross-env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C core build -o ../apps/desktop/electron/bin/ttmanager-service.exe ./cmd/ttmanager-service",
     "models": "node scripts/fetch-models.cjs",
+    "icons": "node scripts/make-icons.cjs",
     "dist": "npm run models && npm run build && electron-builder",
     "dist:portable": "npm run models && npm run build && electron-builder --win portable",
     "test": "npm run test:go && npm run test:renderer",
