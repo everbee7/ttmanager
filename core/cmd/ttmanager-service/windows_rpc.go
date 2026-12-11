@@ -29,6 +29,9 @@ func handleWindowRPC(w http.ResponseWriter, req rpcRequest) {
 	case "window.clipboardSeq":
 		writeOK(w, map[string]uint32{"sequence": winctl.ClipboardSequence()}, nil)
 		return
+	case "window.rects":
+		writeOK(w, map[string][]winctl.Area{"windows": winctl.VisibleRects()}, nil)
+		return
 	case "window.ocr":
 		image, err := base64.StdEncoding.DecodeString(input.PNG)
 		if err != nil || len(image) == 0 {
