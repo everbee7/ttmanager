@@ -359,6 +359,8 @@ export type RecorderJob = {
   /** Development only: record a moving test picture and a test tone instead of the screen and the microphone. */
   test?: boolean;
 };
+/** A video opened in the video editor. */
+export type VideoFile = { path: string; name: string; size: number; modifiedAtMs: number };
 export type RecorderCommand = "pause" | "resume" | "stop" | "discard" | "toggleMic" | "restart";
 export type RecorderEvent =
   | { type: "state"; status: "countdown" | "recording" | "paused" | "saving"; elapsedMs: number; micMuted: boolean; hasMic: boolean }

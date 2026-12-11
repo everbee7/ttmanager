@@ -42,6 +42,8 @@ type Deps = {
   mainWindow: () => BrowserWindow | null;
   /** The frames of the windows on screen, front to back, in screen pixels. */
   windows: () => Promise<Area[]>;
+  /** Opens a recording in the video editor. */
+  edit: (file: string) => void;
 };
 
 const BAR = { width: 396, height: 56 };
@@ -84,6 +86,11 @@ export class Recorder {
     ipcMain.on("rec:abort", (event) => { if (fromBar(event)) void this.abort(); });
     ipcMain.on("rec:restart", (event) => { if (fromBar(event)) void this.restart(); });
     ipcMain.on("rec:close", (event) => { if (fromBar(event)) this.closeWindows(); });
+    ipcMain.on("rec:edit", (event, file: string) => {
+      if (!fromBar(event) || !this.allowed(file)) return;
+      this.deps.edit(file);
+      this.closeWindows();
+    });
     ipcMain.on("rec:barSize", (event, width: number) => { if (fromBar(event)) this.resizeBar(Number(width)); });
 
     const fromApp = (event: IpcMainEvent | IpcMainInvokeEvent) => this.deps.isMain(event) || fromBar(event);
@@ -466,6 +473,17 @@ export class Recorder {
 
   private allowed(file: unknown): file is string {
     return typeof file === "string" && this.known.has(file);
+  }
+
+  /** Where recordings are kept. */
+  recordingsFolder() {
+    return this.folder();
+  }
+
+  /** A video another part of the app made: it can be opened and shown like a recording. */
+  adopt(file: string) {
+    this.known.add(file);
+    this.deps.notify("rec:files", null);
   }
 
   /** The path of a recording the app listed, for other parts of the app that read it. */
