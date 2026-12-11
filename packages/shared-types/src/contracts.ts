@@ -260,7 +260,8 @@ export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 /** What a screen overlay is being used for. */
 export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 /** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
-export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; pixels: Uint8Array };
+/** `screens` is set when the picture joins several displays: where each one sits in the window, the pointer's first. */
+export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; screens?: Array<{ x: number; y: number; width: number; height: number }>; pixels: Uint8Array };
 /** What to do with an edited screenshot. */
 export type ShotAction = "copy" | "save" | "pin" | "text";
 export type OverlayResult =
