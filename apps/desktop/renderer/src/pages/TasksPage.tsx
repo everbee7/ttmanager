@@ -14,7 +14,7 @@ import { useUiStore } from "@/store/uiStore";
 import { StepManager } from "@/components/StepManager";
 import { DEFAULT_BOARD_STEPS, type BoardStep, type Snapshot, type Task, type TaskType, type TimePeriod } from "@shared/contracts";
 import { useSearchParams } from "react-router-dom";
-import { formatZoned, zonedDateTimeToUtc, zonedDayBoundsUtc, zonedNow } from "@/lib/datetime";
+import { formatZoned, zonedDayBoundsUtc, zonedNow } from "@/lib/datetime";
 import { SMART_STEP_INFO, createCustomStep, insertStep, insertStepAfter, moveStep, shiftStep, smartStepFor, stepForTask, visibleSteps, type DayBounds } from "@/lib/boardSteps";
 import { ColumnMenu } from "@/components/ColumnMenu";
 
@@ -87,7 +87,14 @@ export function TasksPage() {
     onSettled: () => qc.invalidateQueries({ queryKey: ["snapshot"] })
   });
   const save = useMutation({
-    mutationFn: (payload: TaskSavePayload) => payload.id ? updateTask({ ...payload, id: payload.id }) : createTask({ ...payload, stepId: newTaskStepID }),
+    mutationFn: (payload: TaskSavePayload) => {
+      if (!payload.id) return createTask({ ...payload, stepId: newTaskStepID });
+      // A new due date decides the column again when the card was placed by hand in a built-in one.
+      const before = tasks.find((task) => task.id === payload.id);
+      const placedInSmart = Boolean(before?.stepId && steps.some((step) => step.id === before.stepId && step.kind === "smart"));
+      const dueChanged = before !== undefined && (before.dueAtUtc || "") !== (payload.dueAtUtc || "");
+      return updateTask({ ...payload, id: payload.id, ...(placedInSmart && dueChanged ? { stepId: "" } : {}) });
+    },
     onSuccess: async (_result, payload) => {
       // Wait for the board to have the task before the dialog leaves, so nothing flickers.
       await qc.invalidateQueries({ queryKey: ["snapshot"] });
@@ -499,32 +506,21 @@ async function moveTaskToColumn(task: Task, columnID: string, steps: BoardStep[]
   if (stepForTask(task, steps, bounds) === columnID) return;
   const target = steps.find((step) => step.id === columnID);
   if (!target) return;
-  if (target.kind === "custom") {
-    if (task.status === "completed") await completeTask(task.id, false);
-    await updateTaskPayload(task, { stepId: columnID });
-    return;
-  }
   if (columnID === "done") {
-    // Keep the custom step so reopening the task returns it there.
+    // Keep the step so reopening the task returns it there.
     await completeTask(task.id, true);
     return;
   }
-  if (task.status === "completed") {
-    await completeTask(task.id, false);
-  }
+  if (task.status === "completed") await completeTask(task.id, false);
+  // Moving a card only changes its column. The due date and linked periods are the user's to set.
   const visible = new Set(visibleSteps(steps).map((step) => step.id));
   const reopened: Task = { ...task, status: "open", stepId: null };
   if (smartStepFor(reopened, visible, bounds) === columnID) {
-    // Leaving a custom step: the automatic rules already put it in the target.
+    // The automatic rules already put it in the target: drop any hand placement.
     if (task.stepId) await updateTaskPayload(task, { stepId: "" });
     return;
   }
-  const dueAtUtc = dueForColumn(columnID, timezone);
-  await updateTaskPayload(task, {
-    dueAtUtc,
-    stepId: "",
-    linkedPeriodIds: columnID === "inbox" ? [] : task.linkedPeriodIds
-  });
+  await updateTaskPayload(task, { stepId: columnID });
 }
 
 function updateTaskPayload(task: Task, patch: Partial<TaskSavePayload>) {
@@ -540,22 +536,6 @@ function updateTaskPayload(task: Task, patch: Partial<TaskSavePayload>) {
     recurrenceRule: patch.recurrenceRule !== undefined ? patch.recurrenceRule : task.recurrenceRule,
     recurrenceEditScope: patch.recurrenceEditScope ?? "series"
   });
-}
-
-function dueForColumn(columnID: string, timezone: string) {
-  const now = zonedNow(timezone);
-  if (columnID === "overdue") {
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    return zonedDateTimeToUtc(yesterday, "17:00", timezone);
-  }
-  if (columnID === "today") return new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  if (columnID === "planned") {
-    const tomorrow = new Date(now);
-    tomorrow.setDate(now.getDate() + 1);
-    return zonedDateTimeToUtc(tomorrow, "18:00", timezone);
-  }
-  return "";
 }
 
 function filterTasks(tasks: Task[], query: string) {

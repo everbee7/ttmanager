@@ -29,6 +29,14 @@ describe("board steps", () => {
     expect(stepForTask(task({ stepId: "missing" }), DEFAULT_BOARD_STEPS, bounds)).toBe("inbox");
   });
 
+  it("keeps a task in the built-in column it was moved to, whatever its due date", () => {
+    expect(stepForTask(task({ stepId: "inbox", dueAtUtc: "2026-11-26T20:00:00Z" }), DEFAULT_BOARD_STEPS, bounds)).toBe("inbox");
+    expect(stepForTask(task({ stepId: "today" }), DEFAULT_BOARD_STEPS, bounds)).toBe("today");
+    expect(stepForTask(task({ stepId: "planned", dueAtUtc: "2026-11-24T10:00:00Z" }), DEFAULT_BOARD_STEPS, bounds)).toBe("planned");
+    expect(stepForTask(task({ stepId: "today", status: "completed" }), DEFAULT_BOARD_STEPS, bounds)).toBe("done");
+    expect(stepForTask(task({ stepId: "done" }), DEFAULT_BOARD_STEPS, bounds)).toBe("inbox");
+  });
+
   it("passes tasks on when smart steps are hidden", () => {
     const noOverdue = DEFAULT_BOARD_STEPS.map((step) => step.id === "overdue" ? { ...step, hidden: true } : step);
     expect(stepForTask(task({ dueAtUtc: "2026-11-24T10:00:00Z" }), noOverdue, bounds)).toBe("today");
