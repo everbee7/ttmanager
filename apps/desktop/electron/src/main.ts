@@ -404,7 +404,7 @@ function showIntervalReminder(reminder: IntervalReminder) {
   alerts.show({
     key,
     eyebrow: "TT Manager Reminder",
-    kind: `Every ${formatMinutes(reminder.intervalMinutes)}`,
+    kind: (reminder.maxIntervalMinutes ?? 0) > reminder.intervalMinutes ? `Every ${reminder.intervalMinutes}–${reminder.maxIntervalMinutes} min` : `Every ${formatMinutes(reminder.intervalMinutes)}`,
     title: reminder.title,
     body: reminder.message,
     meta: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),

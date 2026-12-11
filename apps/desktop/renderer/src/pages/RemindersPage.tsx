@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { EyeOff, Play, Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IntervalReminder, ReminderRuntimeStatus } from "@shared/contracts";
 import { getSnapshot, hasDesktopRuntime, updateSettings } from "@/lib/api";
@@ -16,7 +16,9 @@ const DAYS = [
   { short: "S", name: "Saturday" }
 ];
 
-const isValid = (item: IntervalReminder) => item.title.trim().length > 0 && item.intervalMinutes >= 1 && item.intervalMinutes <= 1440;
+const isRandom = (item: IntervalReminder) => item.maxIntervalMinutes !== 0;
+const maxInvalid = (item: IntervalReminder) => isRandom(item) && (item.maxIntervalMinutes <= item.intervalMinutes || item.maxIntervalMinutes > 1440);
+const isValid = (item: IntervalReminder) => item.title.trim().length > 0 && item.intervalMinutes >= 1 && item.intervalMinutes <= 1440 && !maxInvalid(item);
 
 export function RemindersPage() {
   const qc = useQueryClient();
@@ -61,7 +63,7 @@ export function RemindersPage() {
   const savedIds = new Set((saved ?? []).map((item) => item.id));
 
   function addReminder() {
-    setDraft((current) => [...current, { id: `rem-${Date.now().toString(36)}`, title: "New reminder", message: "", intervalMinutes: 30, enabled: true, onlyWhenActive: true, activeStart: "", activeEnd: "", days: [] }]);
+    setDraft((current) => [...current, { id: `rem-${Date.now().toString(36)}`, title: "New reminder", message: "", intervalMinutes: 30, maxIntervalMinutes: 0, enabled: true, onlyWhenActive: true, activeStart: "", activeEnd: "", days: [] }]);
   }
 
   return (
@@ -105,6 +107,8 @@ export function RemindersPage() {
 function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { reminder: IntervalReminder; status?: ReminderRuntimeStatus; canRun: boolean; onChange: (patch: Partial<IntervalReminder>) => void; onDelete: () => void }) {
   const titleInvalid = !reminder.title.trim();
   const intervalInvalid = reminder.intervalMinutes < 1 || reminder.intervalMinutes > 1440;
+  const random = isRandom(reminder);
+  const rangeInvalid = maxInvalid(reminder);
   const hasHours = Boolean(reminder.activeStart || reminder.activeEnd);
   return (
     <section className={`rounded-[14px] border border-line bg-panel px-4 py-3 shadow-panel transition ${reminder.enabled ? "" : "opacity-60"}`}>
@@ -148,8 +152,32 @@ function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { remind
             aria-label="Interval in minutes"
             aria-invalid={intervalInvalid}
           />
+          {random && (
+            <>
+              <span className="text-muted">–</span>
+              <input
+                className={`input w-[64px] px-2 py-1 text-center tabular-nums ${rangeInvalid ? "border-urgent" : ""}`}
+                type="number"
+                min={2}
+                max={1440}
+                value={reminder.maxIntervalMinutes > 0 ? reminder.maxIntervalMinutes : ""}
+                onChange={(event) => onChange({ maxIntervalMinutes: Math.round(Number(event.target.value) || 0) || -1 })}
+                aria-label="Longest interval in minutes"
+                aria-invalid={rangeInvalid}
+              />
+            </>
+          )}
           <span className="text-muted">min</span>
         </label>
+        <button
+          className={`focus-ring -ml-3 inline-flex h-7 w-7 items-center justify-center rounded-full transition ${random ? "bg-accent/20 text-accent" : "text-muted hover:bg-surface hover:text-ink"}`}
+          aria-pressed={random}
+          aria-label="Random time"
+          title="Random time"
+          onClick={() => onChange({ maxIntervalMinutes: random ? 0 : Math.min(1440, Math.max(reminder.intervalMinutes, 1) * 2) })}
+        >
+          <Shuffle size={14} />
+        </button>
 
         <div className="flex gap-1" role="group" aria-label="Days">
           {DAYS.map((day, index) => {

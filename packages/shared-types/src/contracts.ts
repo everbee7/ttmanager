@@ -160,6 +160,7 @@ export const IntervalReminderSchema = z.object({
   title: z.string(),
   message: z.string().default(""),
   intervalMinutes: z.number().int().min(1),
+  maxIntervalMinutes: z.number().int().min(0).default(0),
   enabled: z.boolean(),
   onlyWhenActive: z.boolean().default(true),
   activeStart: z.string().default(""),

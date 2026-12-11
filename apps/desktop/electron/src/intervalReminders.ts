@@ -3,6 +3,8 @@ export type IntervalReminder = {
   title: string;
   message: string;
   intervalMinutes: number;
+  /** Above `intervalMinutes`: each round waits a random time between the two. 0 or missing: fixed interval. */
+  maxIntervalMinutes?: number;
   enabled: boolean;
   onlyWhenActive: boolean;
   activeStart: string;
@@ -19,7 +21,7 @@ export type PresenceSnapshot = {
   muted: boolean;
 };
 
-type Tracked = { elapsedMs: number; snoozeUntil: number; alertOpen: boolean };
+type Tracked = { elapsedMs: number; snoozeUntil: number; alertOpen: boolean; targetMs: number };
 
 export const BREAK_RESET_MS = 5 * 60_000;
 const MAX_TICK_DELTA_MS = 60_000;
@@ -35,7 +37,7 @@ export class IntervalReminderScheduler {
   private tracked = new Map<string, Tracked>();
   private lastTickMs = Date.now();
 
-  constructor(private fire: (reminder: IntervalReminder) => void) {}
+  constructor(private fire: (reminder: IntervalReminder) => void, private random: () => number = Math.random) {}
 
   setReminders(next: IntervalReminder[]) {
     this.reminders = next;
@@ -52,6 +54,7 @@ export class IntervalReminderScheduler {
       if (!isWithinSchedule(reminder, new Date(now))) {
         state.elapsedMs = 0;
         state.snoozeUntil = 0;
+        state.targetMs = 0;
         continue;
       }
       if (presence.muted) continue;
@@ -66,7 +69,7 @@ export class IntervalReminderScheduler {
         }
       }
       state.elapsedMs += delta;
-      if (state.elapsedMs >= reminder.intervalMinutes * 60_000) this.trigger(reminder);
+      if (state.elapsedMs >= this.target(reminder, state)) this.trigger(reminder);
     }
   }
 
@@ -76,12 +79,14 @@ export class IntervalReminderScheduler {
     state.alertOpen = false;
     state.elapsedMs = 0;
     state.snoozeUntil = 0;
+    state.targetMs = 0;
   }
 
   snooze(id: string, minutes: number, now = Date.now()) {
     const state = this.state(id);
     state.alertOpen = false;
     state.elapsedMs = 0;
+    state.targetMs = 0;
     state.snoozeUntil = now + minutes * 60_000;
   }
 
@@ -94,7 +99,7 @@ export class IntervalReminderScheduler {
   status(presence: PresenceSnapshot, now = Date.now()): ReminderStatus[] {
     return this.reminders.map((reminder) => {
       const state = this.state(reminder.id);
-      const intervalMs = reminder.intervalMinutes * 60_000;
+      const intervalMs = this.target(reminder, state);
       const base = { id: reminder.id, intervalMs };
       if (!reminder.enabled) return { ...base, state: "disabled", remainingMs: intervalMs };
       if (state.alertOpen) return { ...base, state: "alert", remainingMs: 0 };
@@ -104,6 +109,16 @@ export class IntervalReminderScheduler {
       const paused = reminder.onlyWhenActive && presence.onBreak;
       return { ...base, state: paused ? "paused" : "counting", remainingMs: Math.max(0, intervalMs - state.elapsedMs) };
     });
+  }
+
+  /** How long this round waits. A random reminder draws a new time for every round. */
+  private target(reminder: IntervalReminder, state: Tracked) {
+    const minMs = reminder.intervalMinutes * 60_000;
+    const maxMs = Math.max(minMs, (reminder.maxIntervalMinutes ?? 0) * 60_000);
+    if (state.targetMs < minMs || state.targetMs > maxMs) {
+      state.targetMs = maxMs > minMs ? minMs + Math.round((this.random() * (maxMs - minMs)) / 1000) * 1000 : minMs;
+    }
+    return state.targetMs;
   }
 
   private trigger(reminder: IntervalReminder) {
@@ -116,7 +131,7 @@ export class IntervalReminderScheduler {
   private state(id: string) {
     let state = this.tracked.get(id);
     if (!state) {
-      state = { elapsedMs: 0, snoozeUntil: 0, alertOpen: false };
+      state = { elapsedMs: 0, snoozeUntil: 0, alertOpen: false, targetMs: 0 };
       this.tracked.set(id, state);
     }
     return state;
