@@ -1,7 +1,7 @@
 import { BrowserWindow, desktopCapturer, ipcMain, nativeImage, screen, type Display, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage, type Rectangle } from "electron";
 import type { Rgb } from "./color";
 
-export type OverlayMode = "text" | "shot" | "pin" | "color";
+export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 export type ShotAction = "copy" | "save" | "pin" | "text";
 export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction };
 type Shot = { display: Display; image: NativeImage };

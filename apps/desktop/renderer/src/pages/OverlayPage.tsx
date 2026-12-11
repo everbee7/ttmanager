@@ -1,4 +1,4 @@
-import { Pin, Type } from "lucide-react";
+import { Monitor, Pin, Type, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OverlayFrame, OverlayMode } from "@shared/contracts";
 import { formatColor, rgbToHex, type Rgb } from "@/lib/color";
@@ -10,7 +10,8 @@ type Point = { x: number; y: number };
 type RegionMode = Exclude<OverlayMode, "color" | "shot">;
 const REGION_LABELS: Record<RegionMode, { label: string; icon: typeof Type }> = {
   text: { label: "Copy text", icon: Type },
-  pin: { label: "Pin", icon: Pin }
+  pin: { label: "Pin", icon: Pin },
+  record: { label: "Drag the area to record", icon: Video }
 };
 /** Pixels shown across the colour loupe, from closest to widest. */
 const LOUPE_SPANS = [7, 11, 15, 21, 31];
@@ -94,7 +95,9 @@ function useCancelKeys(session: number, extra?: (event: KeyboardEvent) => void) 
 function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
   const [start, setStart] = useState<Point | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
-  useCancelKeys(meta.session);
+  const wholeScreen = () => window.tt?.overlay.result(meta.session, { kind: "region", x: 0, y: 0, width: meta.width, height: meta.height });
+  // Recording can also take the whole screen: Enter, or the button at the top.
+  useCancelKeys(meta.session, (event) => { if (mode === "record" && event.key === "Enter") wholeScreen(); });
   const { label, icon: Icon } = REGION_LABELS[mode];
 
   const rect = start && cursor ? { x: Math.min(start.x, cursor.x), y: Math.min(start.y, cursor.y), width: Math.abs(cursor.x - start.x), height: Math.abs(cursor.y - start.y) } : null;
@@ -149,6 +152,15 @@ function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
       {!start && (
         <div className="pointer-events-none absolute left-1/2 top-5 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-[#11131e]/90 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-lg">
           <Icon size={15} className="text-accent" /> {label}
+          {mode === "record" && (
+            <button
+              className="pointer-events-auto -mr-2 ml-1 flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] font-semibold text-[#11131e] hover:opacity-90"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={wholeScreen}
+            >
+              <Monitor size={13} /> Whole screen <kbd className="rounded bg-black/15 px-1 text-[10px]">Enter</kbd>
+            </button>
+          )}
         </div>
       )}
     </div>
