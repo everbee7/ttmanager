@@ -20,6 +20,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Start a timer", hint: "Count down and get an alert", run: () => navigate("/timer") },
     { label: "Open Notes", hint: "Notes and sticky notes", run: () => navigate("/notes") },
     { label: "New note", hint: "Write something down", run: () => navigate("/notes?add=note") },
+    { label: "Open Record", hint: "Record the screen or audio", run: () => navigate("/record") },
     { label: "Open Windows", hint: "Pin, opacity and capture hotkeys", run: () => navigate("/windows") },
     { label: "Open Colors", hint: "Pick and convert colors", run: () => navigate("/colors") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }

@@ -68,6 +68,14 @@ func TestWindowToolsUpgradeFillsNewTools(t *testing.T) {
 	if v3.Hotkeys.NewNote != "" || v3.Hotkeys.ShowApp != "Ctrl+Alt+M" || v3.Version != windowToolsVersion {
 		t.Fatalf("unexpected upgrade from version 3: %+v", v3)
 	}
+	if old.Hotkeys.RecordScreen != "Ctrl+Alt+R" || old.Hotkeys.Transcribe != "Ctrl+Alt+J" || old.Hotkeys.LiveCaptions != "Ctrl+Alt+L" {
+		t.Fatalf("the recording hotkeys did not get their defaults: %+v", old.Hotkeys)
+	}
+	// Settings from version 4: a cleared open-app hotkey stays cleared.
+	v4 := parseWindowTools(`{"version":4,"enabled":true,"opacityStep":10,"hotkeys":{"pin":"Ctrl+Alt+T","showApp":"","reset":"Ctrl+Alt+U"}}`)
+	if v4.Hotkeys.ShowApp != "" || v4.Hotkeys.RecordPause != "Ctrl+Alt+B" || v4.Hotkeys.RecordAudio != "" {
+		t.Fatalf("unexpected upgrade from version 4: %+v", v4.Hotkeys)
+	}
 	if old.Hotkeys.ClipHistory != "" {
 		t.Fatalf("a default that is already taken must stay unassigned, got %q", old.Hotkeys.ClipHistory)
 	}

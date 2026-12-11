@@ -112,6 +112,11 @@ button {
 .note-paper { --ink: 224 28% 14%; --muted: 224 12% 36%; --line: 224 10% 62%; --surface: 0 0% 100%; --panel: 0 0% 100%; --accent: 24 95% 38%; color: hsl(var(--ink)); }
 .note-paper .note-toolbar { opacity: 0; transition: opacity .12s; }
 .note-paper:hover .note-toolbar, .note-paper:focus-within .note-toolbar { opacity: 1; }
+/* Recording bar */
+@keyframes rec-pulse { 50% { opacity: 0.35; } }
+.rec-dot { animation: rec-pulse 1.4s ease-in-out infinite; }
+.rec-meter i { display: block; width: 3px; border-radius: 2px; background: hsl(var(--accent)); height: calc(3px + var(--level, 0) * var(--weight, 1) * 16px); transition: height 0.1s ease-out; }
+
 .note-drag { -webkit-app-region: drag; }
 .note-drag button, .note-no-drag { -webkit-app-region: no-drag; }
 .rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }
