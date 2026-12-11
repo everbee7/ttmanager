@@ -21,6 +21,7 @@ import { PlanPage } from "./pages/PlanPage";
 import { RecordPage } from "./pages/RecordPage";
 import { RecorderBarPage } from "./pages/RecorderBarPage";
 import { TranscriptsPage } from "./pages/TranscriptsPage";
+import { VEditorPage } from "./pages/VEditorPage";
 import { ListenerPage } from "./pages/ListenerPage";
 import { CaptionsPage } from "./pages/CaptionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -58,6 +59,7 @@ const router = createHashRouter([
       { path: "windows", element: <WindowsPage /> },
       { path: "notes", element: <NotesPage /> },
       { path: "record", element: <RecordPage /> },
+      { path: "veditor", element: <VEditorPage /> },
       { path: "transcripts", element: <TranscriptsPage /> },
       { path: "colors", element: <ColorsPage /> },
       { path: "history", element: <Navigate to="/" replace /> },

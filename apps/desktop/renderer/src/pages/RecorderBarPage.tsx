@@ -1,10 +1,10 @@
-import { AlertCircle, Check, FolderOpen, Mic, MicOff, Pause, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { AlertCircle, Check, FolderOpen, Mic, MicOff, Pause, Play, RotateCcw, Scissors, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { RecorderCommand, RecorderJob, RecordingFile } from "@shared/contracts";
 import { formatBytes, formatElapsed, openCapture, type Capture } from "@/lib/recorderEngine";
 
 type Phase = "opening" | "countdown" | "recording" | "paused" | "saving" | "saved" | "error";
-const WIDTHS: Record<Phase, number> = { opening: 220, countdown: 250, recording: 396, paused: 396, saving: 220, saved: 470, error: 430 };
+const WIDTHS: Record<Phase, number> = { opening: 220, countdown: 250, recording: 396, paused: 396, saving: 220, saved: 510, error: 430 };
 
 /**
  * The bar that floats over the screen while recording. It does the recording
@@ -235,6 +235,7 @@ export function RecorderBarPage() {
             <span className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-500/20 text-green-400"><Check size={16} strokeWidth={3} /></span>
             <span className="min-w-0 flex-1 truncate px-1 text-[13px]" title={saved.name}><span className="font-semibold">Saved</span> <span className="text-white/70">· {formatElapsed(elapsed)} · {formatBytes(saved.size)}</span></span>
             <button className="note-no-drag shrink-0 rounded-full bg-accent px-3 py-1 text-[12px] font-semibold text-[#11131e] hover:opacity-90" onClick={() => { void window.tt?.recorder?.open(saved.path); window.tt?.recorder?.close(); }}>{kind === "audio" ? "Play" : "Watch"}</button>
+            {kind === "screen" && <BarButton label="Edit" onClick={() => window.tt?.recorder?.edit(saved.path)}><Scissors size={16} /></BarButton>}
             <BarButton label="Show in folder" onClick={() => void window.tt?.recorder?.reveal(saved.path)}><FolderOpen size={16} /></BarButton>
             <BarButton label="Close" onClick={() => window.tt?.recorder?.close()}><X size={16} /></BarButton>
           </>
