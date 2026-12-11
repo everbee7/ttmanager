@@ -123,9 +123,10 @@ declare global {
         onFiles: (handler: () => void) => () => void;
         job: () => Promise<RecorderJob | null>;
         event: (event: RecorderEvent) => void;
-        chunk: (chunk: Uint8Array) => void;
-        finish: (mime: string) => Promise<RecordingFile | string | null>;
+        chunk: (chunk: Uint8Array, position: number) => void;
+        finish: (format: "mp4" | "mp3") => Promise<RecordingFile | string | null>;
         abort: () => void;
+        restart: () => void;
         close: () => void;
         barSize: (width: number) => void;
         onCommand: (handler: (command: RecorderCommand) => void) => () => void;

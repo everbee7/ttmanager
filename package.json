@@ -1,6 +1,6 @@
 {
   "name": "ttmanager",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Windows desktop time planner and task manager",
   "main": "apps/desktop/electron/dist/main.cjs",
@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@huggingface/transformers": "^4.3.2",
     "@radix-ui/react-context-menu": "^2.2.15",
     "@radix-ui/react-dialog": "^1.1.14",
@@ -42,6 +43,7 @@
     "framer-motion": "^12.23.6",
     "fuse.js": "^7.1.0",
     "lucide-react": "^0.468.0",
+    "mp4-muxer": "^5.2.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.7.0",

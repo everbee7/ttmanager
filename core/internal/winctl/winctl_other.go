@@ -24,6 +24,15 @@ type Window struct {
 	Height       int    `json:"height"`
 }
 
+type Area struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+func VisibleRects() []Area { return nil }
+
 type TextResult struct {
 	Text   string `json:"text"`
 	Source string `json:"source"`

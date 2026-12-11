@@ -415,7 +415,7 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 			writeOK(w, data, err)
 		}
 	case "window.info", "window.togglePin", "window.adjustOpacity", "window.reset", "window.screenshot", "window.copyText",
-		"window.toggleClickThrough", "window.paste", "window.ocr", "window.clipboardSeq":
+		"window.toggleClickThrough", "window.paste", "window.ocr", "window.clipboardSeq", "window.rects":
 		handleWindowRPC(w, req)
 	case "window.resetAll":
 		writeOK(w, map[string]int{"restored": winctl.ResetAll()}, nil)

@@ -106,7 +106,11 @@ const recorder = new Recorder({
     if (channel === "rec:state") createTrayMenu();
   },
   isMain: isMainWindow,
-  mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
+  mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+  windows: async () => {
+    const response = await requestBackend<{ windows: Array<{ x: number; y: number; width: number; height: number }> }>({ type: "window.rects" });
+    return response.ok && Array.isArray(response.data.windows) ? response.data.windows : [];
+  }
 });
 let trayListening = false;
 const transcriber: Transcriber = new Transcriber({

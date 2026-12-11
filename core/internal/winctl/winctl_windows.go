@@ -25,6 +25,8 @@ var (
 
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
 	procGetAncestor                = user32.NewProc("GetAncestor")
+	procGetTopWindow               = user32.NewProc("GetTopWindow")
+	procGetWindow                  = user32.NewProc("GetWindow")
 	procIsWindow                   = user32.NewProc("IsWindow")
 	procIsWindowVisible            = user32.NewProc("IsWindowVisible")
 	procIsIconic                   = user32.NewProc("IsIconic")
@@ -112,6 +114,14 @@ type Window struct {
 	Height       int  `json:"height"`
 }
 
+// Area is a rectangle on the desktop in real pixels.
+type Area struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
 // Windows we changed, so they can be listed and restored. The value records
 // whether the window was already layered before we touched it.
 var (
@@ -169,6 +179,57 @@ func checkControllable(hwnd uintptr) error {
 		return errors.New("the desktop and taskbar can't be changed")
 	}
 	return nil
+}
+
+// VisibleRects lists the frames of the windows on screen, front to back, in
+// real pixels. The area picker of the recorder snaps to them.
+func VisibleRects() []Area {
+	ensureDpiAware()
+	const (
+		gwHwndNext      = 2
+		dwmwaCloaked    = 14
+		wsExToolWindow  = 0x00000080
+		wsExNoActivate  = 0x08000000
+		maxWindows      = 200
+		smallestUseful  = 48
+		maxWindowsToAsk = 2000
+	)
+	areas := []Area{}
+	hwnd, _, _ := procGetTopWindow.Call(0)
+	for asked := 0; hwnd != 0 && asked < maxWindowsToAsk && len(areas) < maxWindows; asked++ {
+		current := hwnd
+		hwnd, _, _ = procGetWindow.Call(current, gwHwndNext)
+		if visible, _, _ := procIsWindowVisible.Call(current); visible == 0 {
+			continue
+		}
+		if iconic, _, _ := procIsIconic.Call(current); iconic != 0 {
+			continue
+		}
+		// Windows on another virtual desktop and suspended store apps count as visible but are not shown.
+		var cloaked uint32
+		if procDwmGetWindowAttribute.Find() == nil {
+			procDwmGetWindowAttribute.Call(current, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
+		}
+		if cloaked != 0 {
+			continue
+		}
+		switch className(current) {
+		case "Progman", "WorkerW":
+			continue
+		}
+		style := exStyle(current)
+		// Invisible helpers: click-through layers, and tool windows without a title.
+		if style&wsExTransparent != 0 || (style&(wsExToolWindow|wsExNoActivate) != 0 && windowText(current) == "") {
+			continue
+		}
+		frame := frameBounds(current)
+		width, height := int(frame.Right-frame.Left), int(frame.Bottom-frame.Top)
+		if width < smallestUseful || height < smallestUseful {
+			continue
+		}
+		areas = append(areas, Area{X: int(frame.Left), Y: int(frame.Top), Width: width, Height: height})
+	}
+	return areas
 }
 
 // Describe returns details about a window.
