@@ -110,14 +110,14 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
 export type ColorFormat = (typeof COLOR_FORMATS)[number];
 
 export const WindowToolsSchema = z.object({
-  version: z.number().int().default(3),
+  version: z.number().int().default(4),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
@@ -134,7 +134,8 @@ export const WindowToolsSchema = z.object({
     colorPick: z.string().default(""),
     clipHistory: z.string().default(""),
     newNote: z.string().default(""),
-    toggleNotes: z.string().default("")
+    toggleNotes: z.string().default(""),
+    showApp: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -142,13 +143,13 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 3,
+  version: 4,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
     pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
-    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H"
+    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H", showApp: "Ctrl+Alt+M"
   },
   colorFormat: "hex",
   hideFromCapture: true,
@@ -277,6 +278,23 @@ export type Note = {
   deletedAtUtc: string | null;
 };
 export type NotePatch = Partial<Pick<Note, "content" | "color" | "pinned" | "sticky" | "onTop">>;
+/** One line of a weekly plan (`date` is that week's Monday) or of a daily plan. Times are HH:mm or "". */
+export type PlanScope = "week" | "day";
+export type PlanItem = {
+  id: string;
+  scope: PlanScope;
+  date: string;
+  text: string;
+  done: boolean;
+  startTime: string;
+  endTime: string;
+  position: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  doneAtUtc: string | null;
+};
+export type PlanItemInput = Pick<PlanItem, "scope" | "date" | "text"> & Partial<Pick<PlanItem, "startTime" | "endTime">>;
+export type PlanItemPatch = { id: string } & Partial<Pick<PlanItem, "text" | "done" | "date" | "startTime" | "endTime">>;
 export type ClipEntry = { id: string; kind: "text" | "image"; text: string; preview: string; width: number; height: number; at: number };
 export type StickerInfo = { dataUrl: string; width: number; height: number };
 export type DataTransferResult =

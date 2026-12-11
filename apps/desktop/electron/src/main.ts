@@ -83,7 +83,7 @@ const stickyNotes = new StickyNotes(requestBackend, createToolWindow, {
   },
   isQuitting: () => allowQuit
 });
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes });
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow() });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
 if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes } });
@@ -272,9 +272,19 @@ function mutedOverlayIcon() {
 
 function showMainWindow() {
   if (!mainWindow) createWindow(true);
+  if (mainWindow?.isMinimized()) mainWindow.restore();
   mainWindow?.show();
   mainWindow?.focus();
   updateStateIcons();
+}
+
+/** The open-app hotkey: bring the app to the front, or put it away when it is already in front. */
+function toggleMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()) {
+    mainWindow.minimize();
+    return;
+  }
+  showMainWindow();
 }
 
 function serviceExePath() {

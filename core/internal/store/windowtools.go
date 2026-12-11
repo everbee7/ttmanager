@@ -23,6 +23,7 @@ type WindowHotkeys struct {
 	ClipHistory  string `json:"clipHistory"`
 	NewNote      string `json:"newNote"`
 	ToggleNotes  string `json:"toggleNotes"`
+	ShowApp      string `json:"showApp"`
 }
 
 // WindowTools configures the global shortcuts for window and screen tools.
@@ -41,7 +42,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 3
+const windowToolsVersion = 4
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -67,6 +68,7 @@ func defaultWindowTools() WindowTools {
 			ClipHistory:  "Ctrl+Alt+V",
 			NewNote:      "Ctrl+Alt+N",
 			ToggleNotes:  "Ctrl+Alt+H",
+			ShowApp:      "Ctrl+Alt+M",
 		},
 		ColorFormat:      "hex",
 		HideFromCapture:  true,
@@ -90,7 +92,7 @@ func parseWindowTools(raw string) WindowTools {
 }
 
 func (h *WindowHotkeys) all() []*string {
-	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes}
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp}
 }
 
 // upgradeWindowTools gives tools added after the settings were saved their
@@ -121,9 +123,13 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 		tools.HideFromCapture = true
 		tools.ClipboardHistory = true
 	}
-	// Version 3: sticky notes.
-	fill(&tools.Hotkeys.NewNote, defaults.Hotkeys.NewNote)
-	fill(&tools.Hotkeys.ToggleNotes, defaults.Hotkeys.ToggleNotes)
+	if tools.Version < 3 {
+		// Sticky notes.
+		fill(&tools.Hotkeys.NewNote, defaults.Hotkeys.NewNote)
+		fill(&tools.Hotkeys.ToggleNotes, defaults.Hotkeys.ToggleNotes)
+	}
+	// Version 4: bring the app to the front.
+	fill(&tools.Hotkeys.ShowApp, defaults.Hotkeys.ShowApp)
 	tools.Version = windowToolsVersion
 	return tools
 }
