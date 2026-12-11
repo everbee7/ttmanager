@@ -169,6 +169,32 @@ contextBridge.exposeInMainWorld("tt", {
     barSize: (width: number) => ipcRenderer.send("rec:barSize", width),
     onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)
   },
+  transcriber: {
+    state: () => ipcRenderer.invoke("stt:state"),
+    start: () => ipcRenderer.invoke("stt:start"),
+    stop: () => ipcRenderer.invoke("stt:stop"),
+    pause: (paused: boolean) => ipcRenderer.invoke("stt:pause", paused),
+    transcribeFile: (file: string) => ipcRenderer.invoke("stt:file", file),
+    cancelFile: () => ipcRenderer.invoke("stt:cancelFile"),
+    list: (query?: string) => ipcRenderer.invoke("stt:list", query ?? ""),
+    get: (id: string) => ipcRenderer.invoke("stt:get", id),
+    rename: (id: string, title: string) => ipcRenderer.invoke("stt:rename", id, title),
+    remove: (id: string) => ipcRenderer.invoke("stt:delete", id),
+    exportText: (id: string) => ipcRenderer.invoke("stt:export", id),
+    liveCaptions: () => ipcRenderer.invoke("stt:liveCaptions"),
+    onState: (handler: (state: unknown) => void) => subscribe("stt:state", handler),
+    onChange: (handler: (change: { id?: string }) => void) => subscribe("stt:changed", handler),
+    // For the hidden window that listens to the microphone.
+    listenReady: () => ipcRenderer.invoke("stt:listenReady"),
+    audio: (samples: Float32Array) => ipcRenderer.send("stt:audio", samples),
+    listenError: (message: string) => ipcRenderer.send("stt:listenError", message),
+    fileAudio: (result: unknown) => ipcRenderer.send("stt:fileAudio", result),
+    onListen: (handler: (command: unknown) => void) => subscribe("stt:listen", handler),
+    // For the captions panel.
+    captionsReady: () => ipcRenderer.invoke("stt:captionsReady"),
+    captionAction: (action: string) => ipcRenderer.send("stt:captionAction", action),
+    onCaption: (handler: (event: unknown) => void) => subscribe("stt:caption", handler)
+  },
   timer: {
     get: () => ipcRenderer.invoke("timer:get"),
     start: (durationMs: number, label: string) => ipcRenderer.invoke("timer:start", { durationMs, label }),

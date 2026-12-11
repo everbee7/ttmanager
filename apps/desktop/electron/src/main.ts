@@ -17,6 +17,7 @@ import { StickyNotes } from "./stickyNotes";
 import { MediaSettingsStore } from "./mediaSettings";
 import { DisplayMedia } from "./displayMedia";
 import { Recorder } from "./recorder";
+import { Transcriber } from "./transcriber";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -90,7 +91,10 @@ const sendToMain = (channel: string, payload: unknown) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 };
 const isMainWindow = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender.id === mainWindow.webContents.id);
-const mediaSettings = new MediaSettingsStore(() => app.getPath("userData"), (settings) => sendToMain("media:changed", settings));
+const mediaSettings = new MediaSettingsStore(() => app.getPath("userData"), (settings) => {
+  sendToMain("media:changed", settings);
+  transcriber.onSettings(settings);
+});
 const displayMedia = new DisplayMedia();
 const recorder = new Recorder({
   createWindow: createToolWindow,
@@ -104,12 +108,32 @@ const recorder = new Recorder({
   isMain: isMainWindow,
   mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
 });
-// Transcription comes with a later change; until then its hotkeys say so.
-const speech = { toggleTranscription: async (): Promise<string | void> => "Transcription is not available", toggleLiveCaptions: async (): Promise<string | void> => "Live captions are not available" };
+let trayListening = false;
+const transcriber: Transcriber = new Transcriber({
+  createWindow: createToolWindow,
+  backend: requestBackend,
+  settings: mediaSettings,
+  displayMedia,
+  notify: (channel, payload) => {
+    sendToMain(channel, payload);
+    // The tray menu only says whether it listens.
+    if (channel === "stt:state" && transcriber.isListening() !== trayListening) createTrayMenu();
+  },
+  isMain: isMainWindow,
+  mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+  openTranscript: (id) => {
+    showMainWindow();
+    mainWindow?.webContents.send("app:navigate", id ? `/transcripts?id=${encodeURIComponent(id)}` : "/transcripts");
+  },
+  knownFile: (file) => recorder.knownFile(file),
+  modelsDir: () => path.join(app.getAppPath(), "resources", "models"),
+  log: (message) => logMessage(message)
+});
+const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCaptions: () => transcriber.toggleLiveCaptions() };
 const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -254,6 +278,7 @@ function trayIconPath() {
 
 function createTrayMenu() {
   if (!tray) return;
+  trayListening = transcriber.isListening();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Open", click: () => showMainWindow() },
     ...(recorder.isBusy()
@@ -262,6 +287,7 @@ function createTrayMenu() {
           { label: "Record screen", click: () => void recorder.start("screen").catch(() => undefined) },
           { label: "Record audio", click: () => void recorder.start("audio").catch(() => undefined) }
         ]),
+    { label: trayListening ? "Stop transcribing" : "Transcribe", click: () => void transcriber.toggle() },
     { label: notificationsPaused ? "Unmute alerts" : "Mute alerts", click: () => { notificationsPaused = !notificationsPaused; notificationsPausedUntil = 0; createTrayMenu(); updateStateIcons(); } },
     { type: "separator" },
     { label: "Quit", click: () => void quitApp() }
@@ -624,7 +650,7 @@ let exitWorkDone = false;
 async function finishBeforeExit() {
   if (exitWorkDone) return;
   exitWorkDone = true;
-  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown(), transcriber.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
 
 async function quitApp() {
@@ -684,6 +710,7 @@ app.on("will-quit", () => {
   clipHistory.dispose();
   stickyNotes.dispose();
   recorder.dispose();
+  transcriber.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
@@ -723,6 +750,7 @@ void app.whenReady().then(() => {
   startGoService();
   createTray();
   createWindow(!process.argv.includes("--hidden"));
+  transcriber.autoStart();
   startScheduler();
   startPresenceLoop();
   clipHistory.start();

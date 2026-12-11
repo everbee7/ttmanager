@@ -360,6 +360,46 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		if decode(w, req.Payload, &input) {
 			writeOK(w, map[string]bool{"deleted": true}, s.DeletePlanItem(input.ID))
 		}
+	case "transcript.list":
+		var input struct {
+			Query string `json:"query"`
+		}
+		if len(req.Payload) == 0 || decode(w, req.Payload, &input) {
+			data, err := s.ListTranscripts(input.Query)
+			writeOK(w, data, err)
+		}
+	case "transcript.create":
+		var input store.TranscriptInput
+		if len(req.Payload) == 0 || decode(w, req.Payload, &input) {
+			data, err := s.CreateTranscript(input)
+			writeOK(w, data, err)
+		}
+	case "transcript.append":
+		var input store.TranscriptSegmentInput
+		if decode(w, req.Payload, &input) {
+			data, err := s.AppendTranscriptSegment(input)
+			writeOK(w, data, err)
+		}
+	case "transcript.get", "transcript.end", "transcript.delete", "transcript.rename":
+		var input struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if !decode(w, req.Payload, &input) {
+			return
+		}
+		switch req.Type {
+		case "transcript.get":
+			data, err := s.GetTranscript(input.ID)
+			writeOK(w, data, err)
+		case "transcript.rename":
+			data, err := s.RenameTranscript(input.ID, input.Title)
+			writeOK(w, data, err)
+		case "transcript.end":
+			writeOK(w, map[string]bool{"ended": true}, s.EndTranscript(input.ID))
+		default:
+			writeOK(w, map[string]bool{"deleted": true}, s.DeleteTranscript(input.ID))
+		}
 	case "activity.record":
 		var input store.ActivitySession
 		if decode(w, req.Payload, &input) {
@@ -412,7 +452,7 @@ func mirrorAfterRPC(svc appService, requestType string) {
 	case "snapshot", "templates.list", "reminders.due", "settings.get", "activity.record", "activity.list", "activity.delete":
 		return
 	}
-	if strings.HasPrefix(requestType, "window.") || strings.HasPrefix(requestType, "note.") || strings.HasPrefix(requestType, "plan.") {
+	if strings.HasPrefix(requestType, "window.") || strings.HasPrefix(requestType, "note.") || strings.HasPrefix(requestType, "plan.") || strings.HasPrefix(requestType, "transcript.") {
 		return
 	}
 	snapshot, err := (*svc.store).Snapshot()

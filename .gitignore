@@ -50,3 +50,6 @@ coverage/
 .vite/
 .turbo/
 .cache/
+
+# Speech models (fetched with: npm run models)
+resources/models/
