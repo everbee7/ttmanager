@@ -13,14 +13,16 @@
     "build:renderer": "vite build",
     "build:electron": "tsc -p apps/desktop/electron/tsconfig.json && node scripts/rename-electron-cjs.cjs",
     "build:go": "cross-env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C core build -o ../apps/desktop/electron/bin/ttmanager-service.exe ./cmd/ttmanager-service",
-    "dist": "npm run build && electron-builder",
-    "dist:portable": "npm run build && electron-builder --win portable",
+    "models": "node scripts/fetch-models.cjs",
+    "dist": "npm run models && npm run build && electron-builder",
+    "dist:portable": "npm run models && npm run build && electron-builder --win portable",
     "test": "npm run test:go && npm run test:renderer",
     "test:go": "go -C core test ./...",
     "test:renderer": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@radix-ui/react-context-menu": "^2.2.15",
     "@radix-ui/react-dialog": "^1.1.14",
     "@radix-ui/react-popover": "^1.1.14",
@@ -77,7 +79,12 @@
       "apps/desktop/electron/dist/**/*",
       "apps/desktop/renderer/dist/**/*",
       "resources/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/@img/sharp-wasm32/**"
     ],
     "extraResources": [
       {
