@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { addHours } from "date-fns";
-import { AlertCircle, Check, LoaderCircle, Trash2, X } from "lucide-react";
+import { addHours, addMonths, format } from "date-fns";
+import { AlertCircle, Check, LoaderCircle, Repeat2, Trash2, X } from "lucide-react";
 import type { RecurrenceRule, TimePeriod } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
 import { dateInputValue, timeInputValue, zonedWallTimeToUtc } from "@/lib/datetime";
 import { RichTextEditor } from "@/components/RichTextEditor";
 import { normalizeEditorHtml } from "@/lib/richText";
 import { durationLabel, shiftWallTime, wallMinutesBetween } from "@/lib/timeline";
+import { dateOfKey } from "@/lib/pickers";
+import { DateField, Stepper, TimeField } from "@/components/DateTimeFields";
 
 type RepeatFrequency = RecurrenceRule["frequency"];
 type Scope = "this" | "following" | "series";
@@ -55,9 +57,9 @@ type Footer = "actions" | "save-scope" | "delete-scope" | "discard";
 const COLORS = ["#2563eb", "#0ea5e9", "#10b981", "#84cc16", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#64748b"];
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const REPEATS: Array<{ value: RepeatFrequency; label: string; unit?: [string, string] }> = [
-  { value: "none", label: "Does not repeat" },
+  { value: "none", label: "None" },
   { value: "daily", label: "Daily", unit: ["day", "days"] },
-  { value: "weekdays", label: "Every weekday" },
+  { value: "weekdays", label: "Weekdays" },
   { value: "weekly", label: "Weekly", unit: ["week", "weeks"] },
   { value: "monthly", label: "Monthly", unit: ["month", "months"] }
 ];
@@ -71,6 +73,9 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
   // Bumped each time the dialog opens so the editors reload the period's text.
   const [editorSession, setEditorSession] = useState(0);
   const titleRef = useRef<HTMLInputElement>(null);
+  const repeatRef = useRef<HTMLDivElement>(null);
+  /** The repeat settings open below the fold; bring them into view once they are drawn. */
+  const revealRepeat = () => window.setTimeout(() => repeatRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
   const timeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -84,6 +89,7 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
   const dirty = useMemo(() => !sameDraft(draft, initial), [draft, initial]);
   const minutes = wallMinutesBetween(draft.startDate, draft.startTime, draft.endDate, draft.endTime);
   const repeat = REPEATS.find((item) => item.value === draft.repeat) ?? REPEATS[0];
+  const ends = draft.repeatCount ? "after" : draft.repeatEndsOn ? "on" : "never";
 
   function change(patch: Partial<PeriodDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -126,7 +132,7 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
       setFooter("actions");
       // Take the user to the first thing that needs fixing.
       if (found.title) titleRef.current?.focus();
-      else timeRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      else if (found.time) timeRef.current?.querySelector<HTMLElement>("input, button")?.focus();
       (found.title ? titleRef.current : timeRef.current)?.scrollIntoView({ block: "center", behavior: "smooth" });
       return;
     }
@@ -211,11 +217,11 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
             </div>
 
             <div ref={timeRef} key={`time-${shake}`} className={errors.time && shake ? "anim-shake" : ""}>
-              <div className="grid grid-cols-[1fr_128px] gap-x-3 gap-y-2">
-                <Field label="Starts"><input className="input" type="date" value={draft.startDate} aria-invalid={Boolean(errors.time)} onChange={(event) => changeStart({ startDate: event.target.value })} /></Field>
-                <Field label="Time" hideLabel="Start time"><input className="input" type="time" step={300} value={draft.startTime} aria-invalid={Boolean(errors.time)} onChange={(event) => changeStart({ startTime: event.target.value })} /></Field>
-                <Field label="Ends"><input className="input" type="date" value={draft.endDate} min={draft.startDate} aria-invalid={Boolean(errors.time)} onChange={(event) => change({ endDate: event.target.value })} /></Field>
-                <Field label="Time" hideLabel="End time"><input className="input" type="time" step={300} value={draft.endTime} aria-invalid={Boolean(errors.time)} onChange={(event) => change({ endTime: event.target.value })} /></Field>
+              <div className="grid grid-cols-[minmax(0,1fr)_136px] gap-x-3 gap-y-2">
+                <Field label="Starts"><DateField label="Start date" value={draft.startDate} invalid={Boolean(errors.time)} onChange={(startDate) => changeStart({ startDate })} /></Field>
+                <Field label="Time" hideLabel="Start time"><TimeField label="Start time" value={draft.startTime} invalid={Boolean(errors.time)} onChange={(startTime) => changeStart({ startTime })} /></Field>
+                <Field label="Ends"><DateField label="End date" value={draft.endDate} min={draft.startDate} invalid={Boolean(errors.time)} onChange={(endDate) => change({ endDate })} /></Field>
+                <Field label="Time" hideLabel="End time"><TimeField label="End time" value={draft.endTime} after={draft.endDate === draft.startDate ? draft.startTime : null} invalid={Boolean(errors.time)} onChange={(endTime) => change({ endTime })} /></Field>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Length">
                 {DURATIONS.map((length) => (
@@ -255,33 +261,77 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
             </div>
 
             <div>
-              <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-                <Field label="Repeat">
-                  <select className="input" value={draft.repeat} onChange={(event) => {
-                    const next = event.target.value as RepeatFrequency;
-                    // Weekly starts on the weekday the period is on, so there is nothing to fill in.
-                    const weekday = new Date(`${draft.startDate}T12:00`).getDay();
-                    change(next === "weekly" && !draft.repeatWeekdays.length && Number.isFinite(weekday) ? { repeat: next, repeatWeekdays: [weekday] } : { repeat: next });
-                  }}>
-                    {REPEATS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                  </select>
-                </Field>
-                {repeat.unit && (
-                  <label className="anim-fade flex items-center gap-2 pb-[9px] text-[13px] text-muted">
-                    every
-                    <input className="input w-[64px] py-[7px] text-center" type="number" min={1} max={99} value={draft.repeatInterval} aria-label="Repeat interval" onChange={(event) => change({ repeatInterval: Number(event.target.value) })} />
-                    {repeat.unit[Number(draft.repeatInterval) > 1 ? 1 : 0]}
-                  </label>
-                )}
+              <div className="text-[13px] font-medium text-muted">
+                <span className="mb-1 block">Repeat</span>
+                <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Repeat">
+                  {REPEATS.map((item) => {
+                    const active = draft.repeat === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        className={`focus-ring rounded-[9px] border px-1 py-1.5 text-[12px] transition ${active ? "border-accent bg-accent/15 font-semibold text-ink" : "border-line text-muted hover:border-muted hover:text-ink"}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          // Weekly starts on the weekday the period is on, so there is nothing to fill in.
+                          const weekday = dateOfKey(draft.startDate)?.getDay();
+                          change(item.value === "weekly" && !draft.repeatWeekdays.length && weekday !== undefined ? { repeat: item.value, repeatWeekdays: [weekday] } : { repeat: item.value });
+                          revealRepeat();
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {draft.repeat !== "none" && (
-                <div className="anim-rise mt-3 space-y-3 rounded-[12px] border border-line bg-surface/60 p-3">
-                  {draft.repeat === "weekly" && <WeekdayPicker value={draft.repeatWeekdays} error={errors.repeat} onChange={(repeatWeekdays) => change({ repeatWeekdays })} />}
-                  {draft.repeat === "monthly" && <MonthRulePicker value={draft.repeatMonthRule} onChange={(repeatMonthRule) => change({ repeatMonthRule })} />}
-                  <div className="grid grid-cols-[1fr_1fr_92px] gap-3">
-                    <Field label="From"><input className="input" type="date" value={draft.repeatStartsOn} onChange={(event) => change({ repeatStartsOn: event.target.value })} /></Field>
-                    <Field label="Until"><input className="input" type="date" value={draft.repeatEndsOn} min={draft.repeatStartsOn || draft.startDate} onChange={(event) => change({ repeatEndsOn: event.target.value })} /></Field>
-                    <Field label="Times"><input className="input" type="number" min={1} placeholder="∞" value={draft.repeatCount} onChange={(event) => change({ repeatCount: event.target.value ? Number(event.target.value) : "" })} /></Field>
+                <div ref={repeatRef} className="anim-rise mt-2 scroll-mb-3 divide-y divide-line rounded-[12px] border border-line bg-surface/60">
+                  {repeat.unit && (
+                    <RepeatRow label="Every">
+                      <Stepper label="Repeat interval" value={Math.max(1, Number(draft.repeatInterval) || 1)} onChange={(repeatInterval) => change({ repeatInterval })} />
+                      <span className="text-[13px] text-ink">{repeat.unit[Number(draft.repeatInterval) > 1 ? 1 : 0]}</span>
+                    </RepeatRow>
+                  )}
+                  {draft.repeat === "weekly" && (
+                    <RepeatRow label="On" error={errors.repeat}>
+                      <WeekdayPicker value={draft.repeatWeekdays} onChange={(repeatWeekdays) => change({ repeatWeekdays })} />
+                    </RepeatRow>
+                  )}
+                  {draft.repeat === "monthly" && (
+                    <RepeatRow label="On">
+                      <MonthRulePicker value={draft.repeatMonthRule} startDate={draft.startDate} onChange={(repeatMonthRule) => change({ repeatMonthRule })} />
+                    </RepeatRow>
+                  )}
+                  <RepeatRow label="Starts">
+                    <DateField className="w-[176px]" label="Repeat starts" display="MMM d, yyyy" value={draft.repeatStartsOn || draft.startDate} onChange={(repeatStartsOn) => change({ repeatStartsOn })} />
+                  </RepeatRow>
+                  <RepeatRow label="Ends">
+                    <div className="inline-flex shrink-0 overflow-hidden rounded-[10px] border border-line" role="group" aria-label="Repeat ends">
+                      {([["never", "Never"], ["on", "On date"], ["after", "After"]] as const).map(([mode, text]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`focus-ring border-l border-line px-2.5 py-1.5 text-[12px] transition first:border-l-0 ${ends === mode ? "bg-accent/15 font-semibold text-ink" : "text-muted hover:bg-panel hover:text-ink"}`}
+                          aria-pressed={ends === mode}
+                          onClick={() => change(mode === "never" ? { repeatEndsOn: "", repeatCount: "" } : mode === "on" ? { repeatEndsOn: draft.repeatEndsOn || defaultRepeatEnd(draft), repeatCount: "" } : { repeatCount: draft.repeatCount || 10, repeatEndsOn: "" })}
+                          onPointerUp={revealRepeat}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                    {ends === "on" && <DateField className="anim-fade w-[150px]" label="Repeat until" display="MMM d, yyyy" align="end" value={draft.repeatEndsOn} min={draft.repeatStartsOn || draft.startDate} onChange={(repeatEndsOn) => change({ repeatEndsOn })} />}
+                    {ends === "after" && (
+                      <span className="anim-fade inline-flex items-center gap-2 text-[13px] text-ink">
+                        <Stepper label="Number of times" value={Number(draft.repeatCount) || 1} max={999} onChange={(repeatCount) => change({ repeatCount })} />
+                        {Number(draft.repeatCount) === 1 ? "time" : "times"}
+                      </span>
+                    )}
+                  </RepeatRow>
+                  <div className="flex items-center gap-2 px-3 py-2 text-[12px] font-normal text-muted">
+                    <Repeat2 size={13} className="shrink-0 text-accent" />
+                    <span className="min-w-0">{repeatSummary(draft)}</span>
                   </div>
                 </div>
               )}
@@ -386,41 +436,92 @@ function RichField({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
-function WeekdayPicker({ value, error, onChange }: { value: number[]; error?: string; onChange: (value: number[]) => void }) {
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** One line of the repeat settings: what it is on the left, the control on the right. */
+function RepeatRow({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
   return (
-    <div className="text-[13px] font-medium text-muted">
-      <span className="mb-1 block">On</span>
-      <div className="grid grid-cols-7 gap-1" role="group" aria-label="Repeat on">
-        {days.map((day, index) => {
-          const active = value.includes(index);
-          return <button key={day} type="button" className={`focus-ring rounded-[9px] border py-1.5 text-[12px] transition ${active ? "border-accent bg-accent font-semibold text-surface" : "border-line text-ink hover:bg-panel"}`} aria-pressed={active} onClick={() => onChange(active ? value.filter((item) => item !== index) : [...value, index].sort())}>{day}</button>;
-        })}
+    <div className="grid grid-cols-[52px_minmax(0,1fr)] items-start gap-3 px-3 py-2.5">
+      <span className="pt-[7px] text-[13px] font-medium text-muted">{label}</span>
+      <div className="min-w-0">
+        <div className="flex min-h-[34px] flex-wrap items-center gap-2">{children}</div>
+        <ErrorText message={error} />
       </div>
-      <ErrorText message={error} />
     </div>
   );
 }
 
-function MonthRulePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const parsed = parseMonthRule(value);
+const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const NTH_NAMES: Record<string, string> = { "1": "first", "2": "second", "3": "third", "4": "fourth", "-1": "last" };
+
+function WeekdayPicker({ value, onChange }: { value: number[]; onChange: (value: number[]) => void }) {
   return (
-    <div className="text-[13px] font-medium text-muted">
-      <span className="mb-1 block">On</span>
-      <div className="grid grid-cols-[1fr_92px_1fr] gap-2">
-        <select className="input" aria-label="Monthly rule" value={parsed.mode} onChange={(event) => onChange(event.target.value === "same-day" ? "" : makeMonthRule(parsed.nth, parsed.weekday))}>
-          <option value="same-day">The same date</option>
-          <option value="nth">A weekday</option>
-        </select>
-        <select className="input" aria-label="Which one" value={parsed.nth} disabled={parsed.mode === "same-day"} onChange={(event) => onChange(makeMonthRule(Number(event.target.value), parsed.weekday))}>
-          <option value={1}>First</option><option value={2}>Second</option><option value={3}>Third</option><option value={4}>Fourth</option><option value={-1}>Last</option>
-        </select>
-        <select className="input" aria-label="Weekday" value={parsed.weekday} disabled={parsed.mode === "same-day"} onChange={(event) => onChange(makeMonthRule(parsed.nth, Number(event.target.value)))}>
-          {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, index) => <option key={day} value={index}>{day}</option>)}
-        </select>
-      </div>
+    <div className="flex gap-1.5" role="group" aria-label="Repeat on">
+      {DAY_LETTERS.map((letter, index) => {
+        const active = value.includes(index);
+        return <button key={index} type="button" className={`focus-ring h-[30px] w-[30px] rounded-full border text-[12px] transition ${active ? "border-accent bg-accent font-semibold text-surface" : "border-line text-ink hover:border-muted hover:bg-panel"}`} aria-pressed={active} aria-label={DAY_NAMES[index]} title={DAY_NAMES[index]} onClick={() => onChange(active ? value.filter((item) => item !== index) : [...value, index].sort())}>{letter}</button>;
+      })}
     </div>
   );
+}
+
+/** The monthly choices that fit the period's own date: that day of the month, or that weekday of the month. */
+function monthRuleChoices(startDate: string, current: string) {
+  const start = dateOfKey(startDate);
+  const choices: Array<{ value: string; label: string }> = [{ value: "", label: start ? `Day ${start.getDate()}` : "The same date" }];
+  if (start) {
+    const weekday = start.getDay();
+    const nth = Math.ceil(start.getDate() / 7);
+    const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+    if (nth <= 4) choices.push({ value: makeMonthRule(nth, weekday), label: monthRuleLabel(makeMonthRule(nth, weekday)) });
+    if (start.getDate() + 7 > lastDay) choices.push({ value: makeMonthRule(-1, weekday), label: monthRuleLabel(makeMonthRule(-1, weekday)) });
+  }
+  // A rule saved earlier that no longer matches the date is still offered, so it is never lost silently.
+  if (current && !choices.some((choice) => choice.value === current)) choices.push({ value: current, label: monthRuleLabel(current) });
+  return choices;
+}
+
+function monthRuleLabel(rule: string) {
+  const parsed = parseMonthRule(rule);
+  if (parsed.mode !== "nth") return "The same date";
+  const name = NTH_NAMES[String(parsed.nth)];
+  return `${name[0].toUpperCase()}${name.slice(1)} ${DAY_NAMES[parsed.weekday]}`;
+}
+
+function MonthRulePicker({ value, startDate, onChange }: { value: string; startDate: string; onChange: (value: string) => void }) {
+  const current = parseMonthRule(value).mode === "nth" ? value : "";
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Monthly on">
+      {monthRuleChoices(startDate, current).map((choice) => {
+        const active = choice.value === current;
+        return <button key={choice.value || "same"} type="button" className={`focus-ring rounded-full border px-3 py-1 text-[12px] transition ${active ? "border-accent bg-accent/15 font-semibold text-ink" : "border-line text-muted hover:border-muted hover:text-ink"}`} aria-pressed={active} onClick={() => onChange(choice.value)}>{choice.label}</button>;
+      })}
+    </div>
+  );
+}
+
+/** A month after the period starts: a sensible first end date to adjust. */
+function defaultRepeatEnd(draft: PeriodDraft) {
+  const start = dateOfKey(draft.repeatStartsOn || draft.startDate) ?? new Date();
+  return format(addMonths(start, 1), "yyyy-MM-dd");
+}
+
+/** The repeat settings as one sentence, e.g. "Every 2 weeks on Mon, Wed, until Jan 8, 2027". */
+function repeatSummary(draft: PeriodDraft) {
+  const every = Math.max(1, Number(draft.repeatInterval) || 1);
+  const each = (one: string, many: string) => (every === 1 ? `Every ${one}` : `Every ${every} ${many}`);
+  let text = "";
+  if (draft.repeat === "daily") text = each("day", "days");
+  else if (draft.repeat === "weekdays") text = "Every weekday, Monday to Friday";
+  else if (draft.repeat === "weekly") text = `${each("week", "weeks")}${draft.repeatWeekdays.length ? ` on ${draft.repeatWeekdays.map((day) => DAY_SHORT[day]).join(", ")}` : ""}`;
+  else if (draft.repeat === "monthly") {
+    const rule = parseMonthRule(draft.repeatMonthRule);
+    const day = dateOfKey(draft.startDate)?.getDate();
+    text = `${each("month", "months")} on ${rule.mode === "nth" ? `the ${NTH_NAMES[String(rule.nth)]} ${DAY_NAMES[rule.weekday]}` : day ? `day ${day}` : "the same date"}`;
+  }
+  const until = dateOfKey(draft.repeatEndsOn);
+  if (draft.repeatCount) return `${text}, ${draft.repeatCount} ${Number(draft.repeatCount) === 1 ? "time" : "times"}`;
+  return until ? `${text}, until ${format(until, "MMM d, yyyy")}` : text;
 }
 
 function parseMonthRule(value: string) {

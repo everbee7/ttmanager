@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { AppSettings, DataTransferResult, TaskType } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { TimeField } from "@/components/DateTimeFields";
 import { CheckCircle2, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Trash2, TriangleAlert, X } from "lucide-react";
 
 export function SettingsPage() {
@@ -91,8 +92,8 @@ export function SettingsPage() {
           <Toggle label="Task reminders" checked={settings?.taskNotifications !== false} onChange={(value) => save.mutate({ taskNotifications: value })} />
           <Toggle label="Quiet hours" checked={!!settings?.quietHoursEnabled} onChange={(value) => save.mutate({ quietHoursEnabled: value })} />
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-[13px] text-muted">Quiet start<input className="input mt-1" type="time" value={settings?.quietHoursStart ?? "22:00"} onChange={(event) => save.mutate({ quietHoursStart: event.target.value })} /></label>
-            <label className="block text-[13px] text-muted">Quiet end<input className="input mt-1" type="time" value={settings?.quietHoursEnd ?? "07:00"} onChange={(event) => save.mutate({ quietHoursEnd: event.target.value })} /></label>
+            <label className="block text-[13px] text-muted">Quiet start<TimeField className="mt-1" label="Quiet start" step={30} value={settings?.quietHoursStart ?? "22:00"} onChange={(quietHoursStart) => save.mutate({ quietHoursStart })} /></label>
+            <label className="block text-[13px] text-muted">Quiet end<TimeField className="mt-1" label="Quiet end" step={30} value={settings?.quietHoursEnd ?? "07:00"} onChange={(quietHoursEnd) => save.mutate({ quietHoursEnd })} /></label>
           </div>
           <label className="mt-3 block text-[13px] text-muted">Default snooze</label>
           <select className="input mt-1" value={settings?.defaultSnoozeMinutes ?? 15} onChange={(event) => save.mutate({ defaultSnoozeMinutes: Number(event.target.value) })}>

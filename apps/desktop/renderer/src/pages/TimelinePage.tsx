@@ -13,6 +13,7 @@ import { RichTextView } from "@/components/RichTextEditor";
 import { formatZoned, sameZonedDay, zonedDate, zonedDateTimeToUtc, zonedDayBoundsUtc, zonedHourPosition, zonedNow } from "@/lib/datetime";
 import { contentToPlain } from "@/lib/richText";
 import { messageOf, toast } from "@/lib/toast";
+import { CalendarPopover } from "@/components/DateTimeFields";
 import { SNAP_MINUTES, dragSpan, durationLabel, focusPeriod, layoutLanes, plannedMinutes, type DragMode, type Lane } from "@/lib/timeline";
 
 const HOUR_HEIGHT = 72;
@@ -33,7 +34,6 @@ export function TimelinePage() {
   const [selectedDay, setSelectedDay] = useState(new Date());
   const [now, setNow] = useState(() => Date.now());
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const dateInputRef = useRef<HTMLInputElement | null>(null);
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
 
   const displayTimezone = data?.settings.defaultTimezone ?? "America/Denver";
@@ -236,11 +236,12 @@ export function TimelinePage() {
           {!isToday && <button className="focus-ring anim-fade rounded-[10px] border border-line px-3 py-2 text-[13px] transition hover:bg-panel" onClick={() => goToDay(zonedNow(displayTimezone))} title="Today (T)">Today</button>}
           <div className="flex items-center rounded-[10px] border border-line bg-panel">
             <button className="focus-ring rounded-l-[10px] p-2 text-muted transition hover:bg-surface hover:text-ink" onClick={() => goToDay(addDays(selectedDay, -1))} aria-label="Previous day" title="Previous day (←)"><ChevronLeft size={16} /></button>
-            <button className="focus-ring relative flex min-w-[148px] items-center justify-center gap-2 px-2 py-2 text-[13px] font-medium transition hover:bg-surface" onClick={() => dateInputRef.current?.showPicker?.()} aria-label="Choose a day">
-              <CalendarDays size={14} className="text-muted" />
-              <span key={dayKey} className="anim-fade">{isToday ? `Today, ${format(selectedDay, "MMM d")}` : format(selectedDay, "EEE, MMM d")}</span>
-              <input ref={dateInputRef} type="date" tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute bottom-0 left-1/2 h-0 w-0 opacity-0" value={dayKey} onChange={(event) => { if (event.target.value) goToDay(new Date(`${event.target.value}T12:00`)); }} />
-            </button>
+            <CalendarPopover value={dayKey} align="center" onChange={(key) => { if (key) goToDay(new Date(`${key}T12:00`)); }}>
+              <button className="focus-ring flex min-w-[148px] items-center justify-center gap-2 px-2 py-2 text-[13px] font-medium transition hover:bg-surface" aria-label="Choose a day">
+                <CalendarDays size={14} className="text-muted" />
+                <span key={dayKey} className="anim-fade">{isToday ? `Today, ${format(selectedDay, "MMM d")}` : format(selectedDay, "EEE, MMM d")}</span>
+              </button>
+            </CalendarPopover>
             <button className="focus-ring rounded-r-[10px] p-2 text-muted transition hover:bg-surface hover:text-ink" onClick={() => goToDay(addDays(selectedDay, 1))} aria-label="Next day" title="Next day (→)"><ChevronRight size={16} /></button>
           </div>
           <button className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] bg-accent px-3 py-2 text-[13px] font-semibold text-surface transition hover:brightness-110" onClick={() => openEditor(null)} title="New period (N)"><Plus size={16} /> Add period</button>

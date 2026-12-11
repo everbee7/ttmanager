@@ -5,6 +5,7 @@ import type { RecurrenceRule, Task, TaskType, TimePeriod } from "@shared/contrac
 import { dateInputValue, formatZoned, timeInputValue, zonedWallTimeToUtc } from "@/lib/datetime";
 import { RichTextEditor } from "@/components/RichTextEditor";
 import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
+import { DateField, TimeField } from "@/components/DateTimeFields";
 
 export type TaskSave = { id?: string; title: string; content: string | null; priority: Task["priority"]; typeId: string | null; dueAtUtc: string | null; linkedPeriodIds: string[]; recurrenceRule: RecurrenceRule | null; recurrenceEditScope?: "this" | "following" | "series" };
 
@@ -169,18 +170,9 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, sa
               </div>
             </div>
 
-            <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3">
-              <Field label="Due">
-                <div className="relative">
-                  <input className="input pr-8" type="date" value={draft.dueDate} onChange={(event) => change(event.target.value ? { dueDate: event.target.value } : { dueDate: "", dueTime: "" })} />
-                  {draft.dueDate && (
-                    <button type="button" className="focus-ring absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[6px] text-muted hover:bg-panel hover:text-ink" onClick={(event) => { event.preventDefault(); change({ dueDate: "", dueTime: "" }); }} aria-label="Clear due date" title="Clear due date">
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-              </Field>
-              <Field label="Time" hideLabel="Due time"><input className="input" type="time" value={draft.dueTime} disabled={!draft.dueDate} onChange={(event) => change({ dueTime: event.target.value })} /></Field>
+            <div className="grid grid-cols-[minmax(0,1fr)_136px] gap-3">
+              <RichField label="Due"><DateField label="Due date" placeholder="No due date" clearable value={draft.dueDate} onChange={(dueDate) => change(dueDate ? { dueDate } : { dueDate: "", dueTime: "" })} /></RichField>
+              <Field label="Time" hideLabel="Due time"><TimeField label="Due time" placeholder="9:00 AM" allowEmpty value={draft.dueTime} disabled={!draft.dueDate} onChange={(dueTime) => change({ dueTime })} /></Field>
             </div>
 
             {taskTypes.length > 0 && (
@@ -290,6 +282,11 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, sa
 function ErrorText({ message }: { message?: string }) {
   if (!message) return null;
   return <span className="anim-rise mt-1.5 flex items-center gap-1.5 text-[12px] font-normal text-urgent" role="alert"><AlertCircle size={13} className="shrink-0" />{message}</span>;
+}
+
+/** Like Field, but not a <label>: it holds more than one button. */
+function RichField({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="block text-[13px] font-medium text-muted"><span className="mb-1 block">{label}</span>{children}</div>;
 }
 
 function Field({ label, hideLabel, error, children }: { label: string; hideLabel?: string; error?: string; children: React.ReactNode }) {
