@@ -38,6 +38,8 @@ export class WindowTools {
   private states: Record<WindowAction, HotkeyState> = Object.fromEntries(WINDOW_ACTIONS.map((action) => [action, "off"])) as Record<WindowAction, HotkeyState>;
   private paused = false;
   private busy = false;
+  /** Runs while a shortcut is held by another program, to take it as soon as it is free. */
+  private retry: NodeJS.Timeout | null = null;
   private osd: Osd;
   /** Where the last screenshot was saved; the next Save dialog opens there. */
   private saveDir = "";
@@ -99,6 +101,30 @@ export class WindowTools {
   private unregister() {
     for (const accelerator of this.registered) globalShortcut.unregister(accelerator);
     this.registered = [];
+    if (this.retry) clearInterval(this.retry);
+    this.retry = null;
+  }
+
+  /** Another program (often an older copy of this app that was still open) had the keys: try again. */
+  private retryTaken() {
+    const config = this.config;
+    if (!config?.enabled || this.paused) return;
+    for (const action of WINDOW_ACTIONS) {
+      if (this.states[action] !== "in-use") continue;
+      const accelerator = config.hotkeys[action]?.trim() ?? "";
+      try {
+        if (accelerator && globalShortcut.register(accelerator, () => void this.run(action))) {
+          this.registered.push(accelerator);
+          this.states[action] = "active";
+        }
+      } catch {
+        // Still not ours.
+      }
+    }
+    if (this.retry && !Object.values(this.states).includes("in-use")) {
+      clearInterval(this.retry);
+      this.retry = null;
+    }
   }
 
   private register() {
@@ -126,6 +152,7 @@ export class WindowTools {
         this.states[action] = "invalid";
       }
     }
+    if (Object.values(this.states).includes("in-use")) this.retry = setInterval(() => this.retryTaken(), 10_000);
   }
 
   private async run(action: WindowAction) {
