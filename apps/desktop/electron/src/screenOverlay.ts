@@ -3,7 +3,8 @@ import type { Rgb } from "./color";
 
 export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 export type ShotAction = "copy" | "save" | "pin" | "text";
-export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } };
+/** `bounds` is where the region sits on the desktop; `area` is the same region in screen pixels. */
+export type RegionPick = { image: NativeImage; bounds: Rectangle; area: Rectangle; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } };
 /** What the recorder's area picker starts from: the sound switches, the windows on screen (screen pixels, front to back) and the last area (desktop coordinates). */
 export type RecordContext = { mic: boolean; systemAudio: boolean; windows: Rectangle[]; last: Rectangle | null };
 /** A frozen picture: one display, or every display joined into one (`display` is null, `area` is in screen pixels). */
@@ -29,8 +30,8 @@ const ACTIONS: ShotAction[] = ["copy", "save", "pin", "text"];
 const PICK_TIMEOUT_MS = 2 * 60_000;
 const EDIT_TIMEOUT_MS = 30 * 60_000;
 const MAX_IMAGE_BYTES = 80 * 1024 * 1024;
-/** Modes where one selection may reach across displays. Recording and colour picking stay on one display. */
-const JOINED_MODES: OverlayMode[] = ["shot", "text", "pin"];
+/** Modes where one selection may reach across displays. Colour picking stays on one display. */
+const JOINED_MODES: OverlayMode[] = ["shot", "text", "pin", "record"];
 const JOINED_WINDOW = -1;
 const MAX_JOINED_SIDE = 16384;
 const MAX_JOINED_PIXELS = 48_000_000;
@@ -163,7 +164,8 @@ export class ScreenOverlay {
       image,
       action,
       record: session.mode === "record" && result.kind === "region" && result.record ? { mic: Boolean(result.record.mic), systemAudio: Boolean(result.record.systemAudio) } : undefined,
-      bounds: placeOf(shot, { x, y, width, height })
+      bounds: placeOf(shot, { x, y, width, height }),
+      area: { x: shot.area.x + x, y: shot.area.y + y, width, height }
     });
   }
 
@@ -285,7 +287,7 @@ function joinShots(shots: Shot[]): Shot | null {
   return { display: null, image: nativeImage.createFromBitmap(pixels, { width, height }), area: { x: left, y: top, width, height }, screens };
 }
 
-/** The picker's starting point for one display, in that picture's own pixels. */
+/** The picker's starting point for one frozen picture (a display, or all of them joined), in that picture's own pixels. */
 function recordInfo(record: RecordContext, shot: Shot) {
   const size = shot.image.getSize();
   const inside = (box: Rectangle) => {
@@ -295,9 +297,9 @@ function recordInfo(record: RecordContext, shot: Shot) {
     const bottom = Math.min(size.height, box.y - shot.area.y + box.height);
     return right - x >= 16 && bottom - y >= 16 ? { x, y, width: right - x, height: bottom - y } : null;
   };
-  // A window partly on another display is offered as the part that is on this one.
+  // A window partly outside the picture is offered as the part that is in it.
   const windows = record.windows.slice(0, 200).map((box) => inside(box)).filter((box): box is Rectangle => box !== null);
-  const last = record.last && shot.display && screen.getDisplayMatching(record.last).id === shot.display.id ? inside(screen.dipToScreenRect(null, record.last)) : null;
+  const last = record.last && (!shot.display || screen.getDisplayMatching(record.last).id === shot.display.id) ? inside(screen.dipToScreenRect(null, record.last)) : null;
   return { mic: record.mic, systemAudio: record.systemAudio, windows, last };
 }
 
