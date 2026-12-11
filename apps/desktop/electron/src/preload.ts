@@ -27,7 +27,11 @@ type ApiRequest =
   | { type: "templates.apply"; payload: { templateId: string; date: string } }
   | { type: "settings.get" }
   | { type: "activity.list"; payload: { fromUtc: string; toUtc: string } }
-  | { type: "activity.delete"; payload: { id: string } };
+  | { type: "activity.delete"; payload: { id: string } }
+  | { type: "plan.list"; payload: { from?: string; to?: string } }
+  | { type: "plan.create"; payload: unknown }
+  | { type: "plan.update"; payload: unknown }
+  | { type: "plan.delete"; payload: { id: string } };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Snapshot = unknown;
 type CreateTaskInput = unknown;
@@ -71,6 +75,12 @@ contextBridge.exposeInMainWorld("tt", {
   getSettings: () => invoke({ type: "settings.get" }),
   listActivity: (fromUtc: string, toUtc: string) => invoke({ type: "activity.list", payload: { fromUtc, toUtc } }),
   deleteActivity: (id: string) => invoke({ type: "activity.delete", payload: { id } }),
+  plans: {
+    list: (from?: string, to?: string) => invoke({ type: "plan.list", payload: { from, to } }),
+    create: (payload: unknown) => invoke({ type: "plan.create", payload }),
+    update: (payload: unknown) => invoke({ type: "plan.update", payload }),
+    remove: (id: string) => invoke({ type: "plan.delete", payload: { id } })
+  },
   settingsChanged: () => ipcRenderer.invoke("settings:changed"),
   reminders: {
     status: () => ipcRenderer.invoke("reminders:status"),

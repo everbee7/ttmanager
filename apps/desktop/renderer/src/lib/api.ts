@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ActivitySessionSchema, SnapshotSchema, type ActivitySession, type AppSettings, type DataTransferResult, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
+import { ActivitySessionSchema, SnapshotSchema, type ActivitySession, type AppSettings, type DataTransferResult, type PlanItem, type PlanItemInput, type PlanItemPatch, type CreateTaskInput, type CreatePeriodInput, type CreateTaskTypeInput, type DailyTemplate, type UpdatePeriodInput, type UpdateTaskInput, type UpdateTaskTypeInput } from "@shared/contracts";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type RpcRequest = { type: string; payload?: unknown };
@@ -53,6 +53,13 @@ function electronRpc<T>(request: RpcRequest): Promise<ApiResponse<T>> {
       return tt.listActivity(payload.fromUtc, payload.toUtc) as Promise<ApiResponse<T>>;
     }
     case "activity.delete": return tt.deleteActivity((request.payload as { id: string }).id) as Promise<ApiResponse<T>>;
+    case "plan.list": {
+      const payload = (request.payload ?? {}) as { from?: string; to?: string };
+      return (tt.plans?.list(payload.from, payload.to) ?? noPlans()) as Promise<ApiResponse<T>>;
+    }
+    case "plan.create": return (tt.plans?.create(request.payload as PlanItemInput) ?? noPlans()) as Promise<ApiResponse<T>>;
+    case "plan.update": return (tt.plans?.update(request.payload as PlanItemPatch) ?? noPlans()) as Promise<ApiResponse<T>>;
+    case "plan.delete": return (tt.plans?.remove((request.payload as { id: string }).id) ?? noPlans()) as Promise<ApiResponse<T>>;
     case "data.clear": return tt.clearData() as Promise<ApiResponse<T>>;
     case "templates.list": return tt.listTemplates() as Promise<ApiResponse<T>>;
     case "templates.save": {
@@ -65,6 +72,32 @@ function electronRpc<T>(request: RpcRequest): Promise<ApiResponse<T>> {
     }
     default: return Promise.resolve({ ok: false, error: { code: "UNKNOWN_RPC", message: `Unknown RPC request: ${request.type}` } });
   }
+}
+
+const noPlans = () => Promise.resolve({ ok: false as const, error: { code: "NO_PLANS_API", message: "Plans are unavailable here." } });
+
+/** Plan items dated from..to (YYYY-MM-DD, inclusive); no bounds returns the whole log. */
+export async function listPlanItems(from?: string, to?: string): Promise<PlanItem[]> {
+  const response = await rpc<PlanItem[]>({ type: "plan.list", payload: { from, to } });
+  if (!response.ok) throw new Error(response.error.message);
+  return response.data ?? [];
+}
+
+export async function createPlanItem(input: PlanItemInput) {
+  const response = await rpc<PlanItem>({ type: "plan.create", payload: input });
+  if (!response.ok) throw new Error(response.error.message);
+  return response.data;
+}
+
+export async function updatePlanItem(patch: PlanItemPatch) {
+  const response = await rpc<PlanItem>({ type: "plan.update", payload: patch });
+  if (!response.ok) throw new Error(response.error.message);
+  return response.data;
+}
+
+export async function deletePlanItem(id: string) {
+  const response = await rpc({ type: "plan.delete", payload: { id } });
+  if (!response.ok) throw new Error(response.error.message);
 }
 
 export async function getSnapshot() {

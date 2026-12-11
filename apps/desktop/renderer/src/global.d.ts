@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { Note, NotePatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 declare global {
   interface Window {
@@ -34,6 +34,12 @@ declare global {
       getSettings: () => Promise<ApiResponse<unknown>>;
       listActivity: (fromUtc: string, toUtc: string) => Promise<ApiResponse<unknown>>;
       deleteActivity: (id: string) => Promise<ApiResponse<unknown>>;
+      plans?: {
+        list: (from?: string, to?: string) => Promise<ApiResponse<PlanItem[]>>;
+        create: (payload: PlanItemInput) => Promise<ApiResponse<PlanItem>>;
+        update: (payload: PlanItemPatch) => Promise<ApiResponse<PlanItem>>;
+        remove: (id: string) => Promise<ApiResponse<unknown>>;
+      };
       settingsChanged: () => Promise<void>;
       reminders: {
         status: () => Promise<ReminderRuntimeStatus[]>;

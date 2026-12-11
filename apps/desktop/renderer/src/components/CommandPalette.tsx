@@ -12,6 +12,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Add task", hint: "Create a new task", run: () => navigate("/tasks?add=task") },
     { label: "Add time period", hint: "Create a new timeline block", run: () => navigate("/timeline?add=period") },
     { label: "Go to Today", hint: "Open dashboard", run: () => navigate("/") },
+    { label: "Go to Plan", hint: "Weekly and daily plans", run: () => navigate("/plan") },
     { label: "Go to Timeline", hint: "Open day planner", run: () => navigate("/timeline") },
     { label: "Go to Tasks", hint: "Open task manager", run: () => navigate("/tasks") },
     { label: "Open Reminders", hint: "Configure recurring reminders", run: () => navigate("/reminders") },
