@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cleanCaption, FRAME, resampleTo16k, SpeechSegmenter, type SegmenterOptions } from "../../../electron/src/speechSegmenter";
 import { mixDown } from "./listenEngine";
 import { avcCodec, fitCrop, formatBytes, formatElapsed, videoBitrate } from "./recorderEngine";
-import { languageName, transcriptHtml, transcriptText, transcriptTitle } from "./transcripts";
+import { findHits, languageName, transcriptHtml, transcriptParagraphs, transcriptText, transcriptTitle, wordCount } from "./transcripts";
 
 const OPTIONS: SegmenterOptions = { startThreshold: 0.5, endThreshold: 0.35, minSpeechFrames: 3, endSilenceFrames: 4, maxFrames: 20, prerollFrames: 5, tailFrames: 1 };
 const frame = (value: number) => new Float32Array(FRAME).fill(value);
@@ -114,6 +114,11 @@ describe("recorder helpers", () => {
     expect(clipped.height % 2).toBe(0);
   });
 
+  it("starts a crop on an even pixel", () => {
+    expect(fitCrop({ x: 301, y: 201, width: 640, height: 400 }, { width: 1920, height: 1080 })).toEqual({ x: 300, y: 200, width: 640, height: 400 });
+    expect(fitCrop({ x: 1919, y: 1079, width: 50, height: 50 }, { width: 1920, height: 1080 })).toEqual({ x: 1918, y: 1078, width: 2, height: 2 });
+  });
+
   it("picks a video level that fits the picture", () => {
     expect(avcCodec(1280, 720)).toBe("avc1.64002A");
     expect(avcCodec(1920, 1080)).toBe("avc1.64002A");
@@ -136,12 +141,30 @@ describe("transcript text", () => {
     expect(transcriptTitle({ ...item, preview: "" })).toMatch(/^Transcript · /);
   });
 
-  it("writes timed lines", () => {
-    expect(transcriptText(item)).toBe("[00:00] Hello there\n[01:05] a < b & c");
+  it("writes timed paragraphs", () => {
+    expect(transcriptText(item)).toBe("[00:00]\nHello there\n\n[01:05]\na < b & c");
   });
 
   it("escapes text in a note", () => {
-    expect(transcriptHtml({ ...item, title: "Call" })).toBe("<h2>Call</h2><p>Hello there</p><p>a &lt; b &amp; c</p>");
+    expect(transcriptHtml({ ...item, title: "Call" })).toMatch(/^<h2>Call<\/h2><p>Mar 4, 2026 · [0-9: APM]+<\/p><p>Hello there<\/p><p>a &lt; b &amp; c<\/p>$/);
+    expect(transcriptHtml(item)).toMatch(/^<h2>Transcript · [^<]+<\/h2><p>Hello there<\/p>/);
+  });
+
+  it("joins phrases into paragraphs, and starts a new one after a pause", () => {
+    const said = (id: number, offsetMs: number, text: string) => ({ id, atUtc: "", offsetMs, text });
+    const paragraphs = transcriptParagraphs([said(1, 0, "Good morning everyone."), said(2, 1800, "Let's start."), said(3, 9000, "Next topic."), said(4, 9900, " "), said(5, 10_200, "The budget.")]);
+    expect(paragraphs).toEqual([{ id: 1, offsetMs: 0, text: "Good morning everyone. Let's start." }, { id: 3, offsetMs: 9000, text: "Next topic. The budget." }]);
+    // Someone who talks without a pause still gets paragraphs.
+    const long = Array.from({ length: 40 }, (_value, index) => said(index, index * 4000, "This sentence is about fifty letters long, or so it is."));
+    const split = transcriptParagraphs(long);
+    expect(split.length).toBeGreaterThan(2);
+    expect(Math.max(...split.map((paragraph) => paragraph.text.length))).toBeLessThan(1100);
+  });
+
+  it("counts words and finds text", () => {
+    expect(wordCount(item)).toBe(7);
+    expect(findHits("Hello hello HELLO", "hello")).toEqual([0, 6, 12]);
+    expect(findHits("Hello", " ")).toEqual([]);
   });
 
   it("names languages", () => {

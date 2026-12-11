@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import type { DisplayMedia } from "./displayMedia";
 import type { MediaSettings, MediaSettingsStore } from "./mediaSettings";
 import type { EngineEvent, EngineRequest } from "./speechEngine";
+import { transcriptPlainText } from "./transcriptText";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type TranscriptSegment = { id: number; atUtc: string; offsetMs: number; text: string };
@@ -521,9 +522,8 @@ export class Transcriber {
     const parent = this.deps.mainWindow();
     const choice = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
     if (choice.canceled || !choice.filePath) return { status: "canceled" };
-    const lines = (transcript.segments ?? []).map((segment) => `[${clock(segment.offsetMs)}] ${segment.text}`);
     try {
-      await fs.promises.writeFile(choice.filePath, `${lines.join("\r\n")}\r\n`, "utf8");
+      await fs.promises.writeFile(choice.filePath, `${transcriptPlainText(transcript.segments ?? [], "\r\n")}\r\n`, "utf8");
       return { status: "saved", path: choice.filePath };
     } catch (error) {
       return { status: "error", message: error instanceof Error ? error.message : String(error) };
@@ -672,13 +672,4 @@ export class Transcriber {
     // The panel slides away first.
     setTimeout(() => { if (panel && !panel.isDestroyed() && !this.panelShown) panel.hide(); }, 320);
   }
-}
-
-function clock(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
