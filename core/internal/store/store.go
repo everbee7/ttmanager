@@ -235,6 +235,9 @@ func (s *Store) Migrate() error {
 	if err := s.migratePlans(); err != nil {
 		return err
 	}
+	if err := s.migrateTranscripts(); err != nil {
+		return err
+	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {
 			if strings.HasPrefix(stmt, `ALTER TABLE tasks ADD COLUMN`) && strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
