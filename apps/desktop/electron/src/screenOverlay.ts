@@ -4,7 +4,8 @@ import type { Rgb } from "./color";
 export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 export type ShotAction = "copy" | "save" | "pin" | "text";
 export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction };
-type Shot = { display: Display; image: NativeImage };
+/** A frozen picture: one display, or every display joined into one (`display` is null, `area` is in screen pixels). */
+type Shot = { display: Display | null; image: NativeImage; area: Rectangle; screens?: Rectangle[] };
 type OverlayResult =
   | { kind: "cancel" }
   | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction }
@@ -25,11 +26,17 @@ const ACTIONS: ShotAction[] = ["copy", "save", "pin", "text"];
 const PICK_TIMEOUT_MS = 2 * 60_000;
 const EDIT_TIMEOUT_MS = 30 * 60_000;
 const MAX_IMAGE_BYTES = 80 * 1024 * 1024;
+/** Modes where one selection may reach across displays. Recording and colour picking stay on one display. */
+const JOINED_MODES: OverlayMode[] = ["shot", "text", "pin"];
+const JOINED_WINDOW = -1;
+const MAX_JOINED_SIDE = 16384;
+const MAX_JOINED_PIXELS = 48_000_000;
 
 /**
  * Freezes the screen and lets the user drag a region or pick a pixel.
- * Every display gets a borderless window showing its own screenshot, so what
- * the user selects is exactly what was on screen when the hotkey was pressed.
+ * A borderless window shows the screenshot, so what the user selects is exactly
+ * what was on screen when the hotkey was pressed. With several displays, one
+ * window covers them all and a selection can reach from one display to the next.
  */
 export class ScreenOverlay {
   private windows = new Map<number, BrowserWindow>();
@@ -66,7 +73,8 @@ export class ScreenOverlay {
       return await new Promise<RegionPick | null>((resolve) => {
         const session: Session = { id: ++this.counter, mode, shots: new Map(), onColor, finish: resolve, timeout: setTimeout(() => this.end(null), mode === "shot" ? EDIT_TIMEOUT_MS : PICK_TIMEOUT_MS) };
         this.session = session;
-        for (const shot of shots) void this.present(session, shot).catch(() => this.end(null));
+        const joined = shots.length > 1 && JOINED_MODES.includes(mode) ? joinShots(shots) : null;
+        for (const shot of joined ? [joined] : shots) void this.present(session, shot, shots).catch(() => this.end(null));
       });
     } finally {
       this.starting = false;
@@ -79,18 +87,25 @@ export class ScreenOverlay {
     this.destroyWindows();
   }
 
-  private async present(session: Session, shot: Shot) {
-    const win = await this.ensureWindow(shot.display);
+  private async present(session: Session, shot: Shot, parts: Shot[] = []) {
+    const win = await this.ensureWindow(shot.display?.id ?? JOINED_WINDOW, shot.display?.bounds ?? screen.screenToDipRect(null, shot.area));
     if (this.session !== session || win.isDestroyed()) return;
+    if (shot.display) win.setBounds(shot.display.bounds);
+    else if (!coverArea(win, shot.area)) {
+      // The window could not be laid over every display: go back to one window each.
+      for (const part of parts) void this.present(session, part).catch(() => this.end(null));
+      return;
+    }
     session.shots.set(win.webContents.id, shot);
     const size = shot.image.getSize();
-    win.setBounds(shot.display.bounds);
+    const scale = size.width / win.getBounds().width;
     win.webContents.send("overlay:frame", {
       session: session.id,
       mode: session.mode,
       width: size.width,
       height: size.height,
-      scale: size.width / shot.display.bounds.width,
+      scale,
+      screens: shot.screens?.map((part) => ({ x: (part.x - shot.area.x) / scale, y: (part.y - shot.area.y) / scale, width: part.width / scale, height: part.height / scale })),
       pixels: shot.image.toBitmap()
     });
     // Never leave a pick running that the user can't see.
@@ -104,7 +119,8 @@ export class ScreenOverlay {
     const win = this.windowOf(event);
     if (!win || this.session?.id !== sessionId) return;
     win.setAlwaysOnTop(true, "screen-saver");
-    const underCursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id === this.session.shots.get(event.sender.id)?.display.id;
+    const shot = this.session.shots.get(event.sender.id);
+    const underCursor = shot && (!shot.display || screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id === shot.display.id);
     if (underCursor) {
       win.show();
       win.focus();
@@ -131,7 +147,6 @@ export class ScreenOverlay {
     const width = clamp(Math.round(result.width), 0, size.width - x);
     const height = clamp(Math.round(result.height), 0, size.height - y);
     if (width < 3 || height < 3) return this.end(null);
-    const scale = size.width / shot.display.bounds.width;
     const action = ACTIONS.includes(result.action as ShotAction) ? (result.action as ShotAction) : undefined;
     // An edited screenshot arrives as a finished picture; a plain region is cut from our own capture.
     let image = shot.image.crop({ x, y, width, height });
@@ -143,12 +158,7 @@ export class ScreenOverlay {
     this.end({
       image,
       action,
-      bounds: {
-        x: Math.round(shot.display.bounds.x + x / scale),
-        y: Math.round(shot.display.bounds.y + y / scale),
-        width: Math.max(1, Math.round(width / scale)),
-        height: Math.max(1, Math.round(height / scale))
-      }
+      bounds: placeOf(shot, { x, y, width, height })
     });
   }
 
@@ -180,11 +190,11 @@ export class ScreenOverlay {
     return null;
   }
 
-  private async ensureWindow(display: Display) {
-    let win = this.windows.get(display.id);
+  private async ensureWindow(key: number, bounds: Rectangle) {
+    let win = this.windows.get(key);
     if (!win || win.isDestroyed()) {
       win = this.createWindow({
-        ...display.bounds,
+        ...bounds,
         show: false,
         frame: false,
         thickFrame: false,
@@ -205,7 +215,7 @@ export class ScreenOverlay {
       let resolve = () => {};
       const promise = new Promise<void>((done) => { resolve = done; });
       this.ready.set(id, { promise, resolve });
-      this.windows.set(display.id, win);
+      this.windows.set(key, win);
       const created = win;
       // Leaving the frozen screen (Alt+Tab, clicking a notification) cancels the pick.
       created.on("blur", () => {
@@ -218,7 +228,7 @@ export class ScreenOverlay {
       });
       created.on("closed", () => {
         this.ready.delete(id);
-        if (this.windows.get(display.id) === created) this.windows.delete(display.id);
+        if (this.windows.get(key) === created) this.windows.delete(key);
       });
     }
     const ready = this.ready.get(win.webContents.id);
@@ -242,11 +252,58 @@ async function captureDisplays(): Promise<Shot[]> {
       const otherSize = physical(other);
       if (done.has(other.id) || otherSize.width !== size.width || otherSize.height !== size.height) continue;
       const source = sources.find((item) => item.display_id === String(other.id)) ?? (displays.length === 1 ? sources[0] : undefined);
-      if (source && !source.thumbnail.isEmpty()) shots.push({ display: other, image: source.thumbnail });
+      if (source && !source.thumbnail.isEmpty()) shots.push({ display: other, image: source.thumbnail, area: { ...screen.dipToScreenRect(null, other.bounds), ...source.thumbnail.getSize() } });
       done.add(other.id);
     }
   }
   return shots;
+}
+
+/** Every display's picture laid out as the displays are arranged, in screen pixels. */
+function joinShots(shots: Shot[]): Shot | null {
+  const left = Math.min(...shots.map((shot) => shot.area.x));
+  const top = Math.min(...shots.map((shot) => shot.area.y));
+  const width = Math.max(...shots.map((shot) => shot.area.x + shot.area.width)) - left;
+  const height = Math.max(...shots.map((shot) => shot.area.y + shot.area.height)) - top;
+  if (width > MAX_JOINED_SIDE || height > MAX_JOINED_SIDE || width * height > MAX_JOINED_PIXELS) return null;
+  const pixels = Buffer.alloc(width * height * 4);
+  for (const shot of shots) {
+    const from = shot.image.toBitmap();
+    const row = shot.area.width * 4;
+    if (from.length < row * shot.area.height) return null;
+    const offset = ((shot.area.y - top) * width + (shot.area.x - left)) * 4;
+    for (let y = 0; y < shot.area.height; y++) from.copy(pixels, offset + y * width * 4, y * row, (y + 1) * row);
+  }
+  // The display under the pointer comes first: that is where the page puts its label.
+  const pointer = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
+  const screens = [...shots].sort((a, b) => Number(b.display?.id === pointer) - Number(a.display?.id === pointer)).map((shot) => shot.area);
+  return { display: null, image: nativeImage.createFromBitmap(pixels, { width, height }), area: { x: left, y: top, width, height }, screens };
+}
+
+/** Lays the window over an area given in screen pixels; false when the system won't allow it. */
+function coverArea(win: BrowserWindow, area: Rectangle) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Moving the window can change its scale, so the area is converted again each time.
+    win.setBounds(screen.screenToDipRect(win, area));
+    const got = screen.dipToScreenRect(win, win.getBounds());
+    if (Math.abs(got.x - area.x) <= 2 && Math.abs(got.y - area.y) <= 2 && Math.abs(got.width - area.width) <= 2 && Math.abs(got.height - area.height) <= 2) return true;
+  }
+  return false;
+}
+
+/** Where a part of the picture (in picture pixels) sits on the desktop. */
+function placeOf(shot: Shot, part: Rectangle): Rectangle {
+  if (!shot.display) {
+    const place = screen.screenToDipRect(null, { x: shot.area.x + part.x, y: shot.area.y + part.y, width: part.width, height: part.height });
+    return { ...place, width: Math.max(1, place.width), height: Math.max(1, place.height) };
+  }
+  const scale = shot.image.getSize().width / shot.display.bounds.width;
+  return {
+    x: Math.round(shot.display.bounds.x + part.x / scale),
+    y: Math.round(shot.display.bounds.y + part.y / scale),
+    width: Math.max(1, Math.round(part.width / scale)),
+    height: Math.max(1, Math.round(part.height / scale))
+  };
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(Number.isFinite(value) ? value : min, min), max);

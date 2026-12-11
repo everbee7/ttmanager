@@ -99,6 +99,8 @@ function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
   // Recording can also take the whole screen: Enter, or the button at the top.
   useCancelKeys(meta.session, (event) => { if (mode === "record" && event.key === "Enter") wholeScreen(); });
   const { label, icon: Icon } = REGION_LABELS[mode];
+  // With several displays in one window, the label sits on the display the pointer is on.
+  const home = (cursor && meta.screens?.find((item) => cursor.x >= item.x && cursor.x < item.x + item.width && cursor.y >= item.y && cursor.y < item.y + item.height)) || meta.screens?.[0] || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
 
   const rect = start && cursor ? { x: Math.min(start.x, cursor.x), y: Math.min(start.y, cursor.y), width: Math.abs(cursor.x - start.x), height: Math.abs(cursor.y - start.y) } : null;
   const pixels = rect ? { width: Math.round(rect.width * meta.scale), height: Math.round(rect.height * meta.scale) } : null;
@@ -150,7 +152,7 @@ function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
         </>
       )}
       {!start && (
-        <div className="pointer-events-none absolute left-1/2 top-5 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-[#11131e]/90 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-lg">
+        <div style={{ left: home.x + home.width / 2, top: home.y + 20 }} className="pointer-events-none absolute flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-[#11131e]/90 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-lg">
           <Icon size={15} className="text-accent" /> {label}
           {mode === "record" && (
             <button
