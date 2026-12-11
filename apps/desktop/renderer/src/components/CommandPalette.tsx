@@ -21,6 +21,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Open Notes", hint: "Notes and sticky notes", run: () => navigate("/notes") },
     { label: "New note", hint: "Write something down", run: () => navigate("/notes?add=note") },
     { label: "Open Record", hint: "Record the screen or audio", run: () => navigate("/record") },
+    { label: "Open Transcripts", hint: "Turn speech into text", run: () => navigate("/transcripts") },
     { label: "Open Windows", hint: "Pin, opacity and capture hotkeys", run: () => navigate("/windows") },
     { label: "Open Colors", hint: "Pick and convert colors", run: () => navigate("/colors") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }

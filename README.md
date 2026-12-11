@@ -69,6 +69,8 @@ go -C core test ./...
 npm run dist
 ```
 
+`npm run dist` first runs `npm run models`, which downloads the speech models (about 80 MB) into `resources/models`. They are not in the repository. Transcription runs on the computer itself with these models; without them the rest of the app works and transcription reports that the model is missing.
+
 The installer configuration is present through Electron Builder. A production-quality Windows `.ico` should be added at `resources/icons/icon.ico` before final installer packaging.
 
 ## Data

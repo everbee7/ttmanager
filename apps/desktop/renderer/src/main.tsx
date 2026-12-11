@@ -20,6 +20,9 @@ import { ClipsPage } from "./pages/ClipsPage";
 import { PlanPage } from "./pages/PlanPage";
 import { RecordPage } from "./pages/RecordPage";
 import { RecorderBarPage } from "./pages/RecorderBarPage";
+import { TranscriptsPage } from "./pages/TranscriptsPage";
+import { ListenerPage } from "./pages/ListenerPage";
+import { CaptionsPage } from "./pages/CaptionsPage";
 import { NotesPage } from "./pages/NotesPage";
 import { StickyNotePage } from "./pages/StickyNotePage";
 import "./styles.css";
@@ -55,6 +58,7 @@ const router = createHashRouter([
       { path: "windows", element: <WindowsPage /> },
       { path: "notes", element: <NotesPage /> },
       { path: "record", element: <RecordPage /> },
+      { path: "transcripts", element: <TranscriptsPage /> },
       { path: "colors", element: <ColorsPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
@@ -66,7 +70,9 @@ const router = createHashRouter([
   { path: "/sticker", element: <StickerPage /> },
   { path: "/clips", element: <ClipsPage /> },
   { path: "/note", element: <StickyNotePage /> },
-  { path: "/recbar", element: <RecorderBarPage /> }
+  { path: "/recbar", element: <RecorderBarPage /> },
+  { path: "/listener", element: <ListenerPage /> },
+  { path: "/captions", element: <CaptionsPage /> }
 ]);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
