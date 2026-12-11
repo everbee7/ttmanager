@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, AudioLines, FolderOpen, Mic, Monitor, MonitorSpeaker, Music, Pause, Play, Square, Timer, Trash2, Video } from "lucide-react";
+import { AlertTriangle, AudioLines, FolderOpen, Mic, Monitor, MonitorSpeaker, Music, Pause, Play, Scissors, Square, Timer, Trash2, Video } from "lucide-react";
 import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DEFAULT_MEDIA_SETTINGS, type MediaSettings, type RecorderSettings, type RecorderState, type RecordingFile, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot } from "@/lib/api";
+import { fileUrl } from "@/lib/files";
 import { hotkeyParts } from "@/lib/hotkeys";
 import { formatBytes, formatElapsed } from "@/lib/recorderEngine";
 import { toast } from "@/lib/toast";
@@ -164,6 +165,7 @@ export function RecordPage() {
                   canTranscribe={Boolean(window.tt?.transcriber) && !reading}
                   onPlay={() => setPlaying(playing === file.path ? null : file.path)}
                   onTranscribe={() => void transcribe(file)}
+                  onEdit={() => navigate(`/veditor?file=${encodeURIComponent(file.path)}`)}
                 />
               ))}
               {!list.length && <div className="px-2 py-8 text-center text-[13px] text-muted">{files.isPending && bridge ? "" : "No recordings yet"}</div>}
@@ -239,12 +241,7 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
   return <button className="focus-ring flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-surface hover:text-ink" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
 
-/** A file path as an address the built-in player can load. */
-function fileUrl(file: string) {
-  return `file:///${file.replace(/\\/g, "/").split("/").map((part, index) => (index === 0 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))).join("/")}`;
-}
-
-function RecordingRow({ file, playing, reading, canTranscribe, onPlay, onTranscribe }: { file: RecordingFile; playing: boolean; reading: boolean; canTranscribe: boolean; onPlay: () => void; onTranscribe: () => void }) {
+function RecordingRow({ file, playing, reading, canTranscribe, onPlay, onTranscribe, onEdit }: { file: RecordingFile; playing: boolean; reading: boolean; canTranscribe: boolean; onPlay: () => void; onTranscribe: () => void; onEdit: () => void }) {
   const bridge = window.tt?.recorder;
   const dot = file.name.lastIndexOf(".");
   const base = dot > 0 ? file.name.slice(0, dot) : file.name;
@@ -285,6 +282,7 @@ function RecordingRow({ file, playing, reading, canTranscribe, onPlay, onTranscr
           <div className="px-1.5 text-[12px] tabular-nums text-muted">{format(file.modifiedAtMs, "MMM d, yyyy · h:mm a")} · {formatBytes(file.size)} · {file.kind === "video" ? "Video" : "Audio"}</div>
         </div>
         <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          {file.kind === "video" && /\.(mp4|m4v|mov)$/i.test(file.name) && <RowAction label="Edit" onClick={onEdit}><Scissors size={15} /></RowAction>}
           <RowAction label={reading ? "Reading…" : "Make a transcript"} disabled={!canTranscribe} busy={reading} onClick={onTranscribe}><AudioLines size={15} /></RowAction>
           <RowAction label="Show in folder" onClick={() => void bridge?.reveal(file.path)}><FolderOpen size={15} /></RowAction>
           <RowAction label="Delete" danger onClick={() => void bridge?.remove(file.path).then((ok) => { if (!ok) toast("Couldn't delete that recording", "error"); })}><Trash2 size={15} /></RowAction>
