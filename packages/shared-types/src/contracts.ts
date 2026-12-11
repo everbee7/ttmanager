@@ -110,14 +110,14 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
 export type ColorFormat = (typeof COLOR_FORMATS)[number];
 
 export const WindowToolsSchema = z.object({
-  version: z.number().int().default(4),
+  version: z.number().int().default(5),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
@@ -135,7 +135,12 @@ export const WindowToolsSchema = z.object({
     clipHistory: z.string().default(""),
     newNote: z.string().default(""),
     toggleNotes: z.string().default(""),
-    showApp: z.string().default("")
+    showApp: z.string().default(""),
+    recordScreen: z.string().default(""),
+    recordAudio: z.string().default(""),
+    recordPause: z.string().default(""),
+    transcribe: z.string().default(""),
+    liveCaptions: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -143,13 +148,14 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 4,
+  version: 5,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
     pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
-    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H", showApp: "Ctrl+Alt+M"
+    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H", showApp: "Ctrl+Alt+M",
+    recordScreen: "Ctrl+Alt+R", recordAudio: "Ctrl+Alt+U", recordPause: "Ctrl+Alt+B", transcribe: "Ctrl+Alt+J", liveCaptions: "Ctrl+Alt+L"
   },
   colorFormat: "hex",
   hideFromCapture: true,
@@ -252,7 +258,7 @@ export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off"
 export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 
 /** What a screen overlay is being used for. */
-export type OverlayMode = "text" | "shot" | "pin" | "color";
+export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 /** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
 export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; pixels: Uint8Array };
 /** What to do with an edited screenshot. */
@@ -295,6 +301,88 @@ export type PlanItem = {
 };
 export type PlanItemInput = Pick<PlanItem, "scope" | "date" | "text"> & Partial<Pick<PlanItem, "startTime" | "endTime">>;
 export type PlanItemPatch = { id: string } & Partial<Pick<PlanItem, "text" | "done" | "date" | "startTime" | "endTime">>;
+/** Screen and audio recording. */
+export type RecordingKind = "screen" | "audio";
+export type RecorderSettings = {
+  /** Where recordings are saved; "" means the Videos folder. */
+  folder: string;
+  mic: boolean;
+  /** "" is the default microphone. */
+  micDeviceId: string;
+  systemAudio: boolean;
+  countdown: boolean;
+  quality: "standard" | "high";
+  fps: 30 | 60;
+};
+export type TranscriptSource = "mic" | "system" | "both";
+export type TranscriptionSettings = {
+  /** Keep listening and start a transcript whenever someone speaks. */
+  auto: boolean;
+  source: TranscriptSource;
+  /** A language code such as "en", or "auto". */
+  language: string;
+  /** Show the live captions panel at the side of the screen. */
+  overlay: boolean;
+};
+export type MediaSettings = { recorder: RecorderSettings; transcription: TranscriptionSettings };
+export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
+  recorder: { folder: "", mic: true, micDeviceId: "", systemAudio: true, countdown: true, quality: "standard", fps: 30 },
+  transcription: { auto: false, source: "mic", language: "auto", overlay: true }
+};
+export type RecorderStatus = "idle" | "picking" | "countdown" | "recording" | "paused" | "saving";
+/** `elapsedMs` was true at `updatedAtMs`; while recording it keeps growing from there. */
+export type RecorderState = { status: RecorderStatus; kind: RecordingKind | null; elapsedMs: number; updatedAtMs: number; micMuted: boolean; hasMic: boolean };
+export type RecordingFile = { path: string; name: string; kind: "video" | "audio"; size: number; modifiedAtMs: number };
+/** What the recording window is asked to capture. `crop` is in screen pixels of the captured display. */
+export type RecorderJob = {
+  kind: RecordingKind;
+  crop: { x: number; y: number; width: number; height: number } | null;
+  mic: boolean;
+  micDeviceId: string;
+  systemAudio: boolean;
+  countdownSeconds: number;
+  fps: number;
+  quality: "standard" | "high";
+  /** Development only: record a moving test picture and a test tone instead of the screen and the microphone. */
+  test?: boolean;
+};
+export type RecorderCommand = "pause" | "resume" | "stop" | "discard" | "toggleMic";
+export type RecorderEvent =
+  | { type: "state"; status: "countdown" | "recording" | "paused" | "saving"; elapsedMs: number; micMuted: boolean; hasMic: boolean }
+  | { type: "error"; message: string };
+
+/** Speech to text. */
+export type TranscriptSegment = { id: number; atUtc: string; offsetMs: number; text: string };
+export type Transcript = {
+  id: string;
+  title: string;
+  source: TranscriptSource | "file";
+  language: string;
+  startedAtUtc: string;
+  endedAtUtc: string | null;
+  updatedAtUtc: string;
+  segmentCount: number;
+  preview: string;
+  segments?: TranscriptSegment[];
+};
+export type TranscriberStatus = "off" | "loading" | "listening" | "hearing" | "paused" | "error";
+export type TranscriberState = {
+  status: TranscriberStatus;
+  /** The transcript being written, if a session is open. */
+  sessionId: string | null;
+  sessionStartedAtMs: number | null;
+  error: string;
+  /** A recording being read: 0..1, or null. */
+  fileProgress: number | null;
+};
+/** What the captions panel shows. */
+export type CaptionEvent =
+  | { type: "show"; startedAtMs: number }
+  | { type: "hide" }
+  | { type: "state"; status: TranscriberStatus }
+  | { type: "partial"; text: string }
+  | { type: "final"; text: string }
+  | { type: "level"; value: number };
 export type ClipEntry = { id: string; kind: "text" | "image"; text: string; preview: string; width: number; height: number; at: number };
 export type StickerInfo = { dataUrl: string; width: number; height: number };
 export type DataTransferResult =
