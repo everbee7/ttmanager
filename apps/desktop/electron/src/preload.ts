@@ -141,6 +141,34 @@ contextBridge.exposeInMainWorld("tt", {
     openInApp: (id: string) => ipcRenderer.invoke("notes:openInApp", id),
     onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
   },
+  media: {
+    get: () => ipcRenderer.invoke("media:get"),
+    update: (patch: unknown) => ipcRenderer.invoke("media:update", patch),
+    onChange: (handler: (settings: unknown) => void) => subscribe("media:changed", handler)
+  },
+  recorder: {
+    state: () => ipcRenderer.invoke("rec:state"),
+    start: (kind: "screen" | "audio") => ipcRenderer.invoke("rec:start", kind),
+    command: (command: string) => ipcRenderer.invoke("rec:command", command),
+    files: () => ipcRenderer.invoke("rec:files"),
+    folder: () => ipcRenderer.invoke("rec:folder"),
+    chooseFolder: () => ipcRenderer.invoke("rec:chooseFolder"),
+    open: (file: string) => ipcRenderer.invoke("rec:open", file),
+    reveal: (file: string) => ipcRenderer.invoke("rec:reveal", file),
+    rename: (file: string, name: string) => ipcRenderer.invoke("rec:rename", file, name),
+    remove: (file: string) => ipcRenderer.invoke("rec:delete", file),
+    onState: (handler: (state: unknown) => void) => subscribe("rec:state", handler),
+    onFiles: (handler: () => void) => subscribe("rec:files", handler),
+    // For the recording bar only.
+    job: () => ipcRenderer.invoke("rec:job"),
+    event: (event: unknown) => ipcRenderer.send("rec:event", event),
+    chunk: (chunk: Uint8Array) => ipcRenderer.send("rec:chunk", chunk),
+    finish: (mime: string) => ipcRenderer.invoke("rec:finish", mime),
+    abort: () => ipcRenderer.send("rec:abort"),
+    close: () => ipcRenderer.send("rec:close"),
+    barSize: (width: number) => ipcRenderer.send("rec:barSize", width),
+    onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)
+  },
   timer: {
     get: () => ipcRenderer.invoke("timer:get"),
     start: (durationMs: number, label: string) => ipcRenderer.invoke("timer:start", { durationMs, label }),

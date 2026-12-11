@@ -7,18 +7,21 @@ import type { ScreenOverlay } from "./screenOverlay";
 import type { Stickers } from "./stickers";
 import type { ClipboardHistory } from "./clipboardHistory";
 import type { ColorHistory } from "./colorHistory";
+import type { Recorder } from "./recorder";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools };
+/** Transcription and Windows live captions. Each call resolves with a short message to show, or nothing. */
+export type SpeechTools = { toggleTranscription: () => Promise<string | void>; toggleLiveCaptions: () => Promise<string | void> };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
 type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; clickThrough: boolean; x: number; y: number; width: number; height: number };
 
-type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color" | "note" | "save";
+type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color" | "note" | "save" | "voice";
 type OsdOptions = { target?: TargetWindow; area?: Rectangle; percent?: number; durationMs?: number; color?: string };
 
 /**
@@ -198,6 +201,24 @@ export class WindowTools {
         const size = pick.image.getSize();
         return this.osd.show("image", `Screenshot copied · ${size.width}×${size.height}`, { area: pick.bounds });
       }
+      case "recordScreen":
+        return this.tools.recorder.toggle("screen");
+      case "recordAudio":
+        return this.tools.recorder.toggle("audio");
+      case "recordPause": {
+        if (!this.tools.recorder.togglePause()) return this.osd.show("error", "Nothing is being recorded");
+        return;
+      }
+      case "transcribe": {
+        const message = await this.tools.speech.toggleTranscription();
+        if (message) return this.osd.show("voice", message);
+        return;
+      }
+      case "liveCaptions": {
+        const message = await this.tools.speech.toggleLiveCaptions();
+        if (message) return this.osd.show("voice", message);
+        return;
+      }
       case "showApp": {
         this.tools.toggleApp();
         return;
@@ -354,7 +375,8 @@ const ICONS: Record<Icon, string> = {
   solid: '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>',
   color: '',
   note: '<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/>',
-  save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>'
+  save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  voice: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>'
 };
 
 const OSD_HTML = `<!doctype html><html><head><meta charset="utf-8">

@@ -14,6 +14,9 @@ import { Stickers } from "./stickers";
 import { ClipboardHistory } from "./clipboardHistory";
 import { ColorHistory } from "./colorHistory";
 import { StickyNotes } from "./stickyNotes";
+import { MediaSettingsStore } from "./mediaSettings";
+import { DisplayMedia } from "./displayMedia";
+import { Recorder } from "./recorder";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -83,10 +86,30 @@ const stickyNotes = new StickyNotes(requestBackend, createToolWindow, {
   },
   isQuitting: () => allowQuit
 });
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow() });
+const sendToMain = (channel: string, payload: unknown) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+};
+const isMainWindow = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender.id === mainWindow.webContents.id);
+const mediaSettings = new MediaSettingsStore(() => app.getPath("userData"), (settings) => sendToMain("media:changed", settings));
+const displayMedia = new DisplayMedia();
+const recorder = new Recorder({
+  createWindow: createToolWindow,
+  overlay: screenOverlay,
+  displayMedia,
+  settings: mediaSettings,
+  notify: (channel, payload) => {
+    sendToMain(channel, payload);
+    if (channel === "rec:state") createTrayMenu();
+  },
+  isMain: isMainWindow,
+  mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
+});
+// Transcription comes with a later change; until then its hotkeys say so.
+const speech = { toggleTranscription: async (): Promise<string | void> => "Transcription is not available", toggleLiveCaptions: async (): Promise<string | void> => "Live captions are not available" };
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -233,6 +256,12 @@ function createTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Open", click: () => showMainWindow() },
+    ...(recorder.isBusy()
+      ? [{ label: "Stop recording", click: () => void recorder.toggle("screen") }]
+      : [
+          { label: "Record screen", click: () => void recorder.start("screen").catch(() => undefined) },
+          { label: "Record audio", click: () => void recorder.start("audio").catch(() => undefined) }
+        ]),
     { label: notificationsPaused ? "Unmute alerts" : "Mute alerts", click: () => { notificationsPaused = !notificationsPaused; notificationsPausedUntil = 0; createTrayMenu(); updateStateIcons(); } },
     { type: "separator" },
     { label: "Quit", click: () => void quitApp() }
@@ -595,7 +624,7 @@ let exitWorkDone = false;
 async function finishBeforeExit() {
   if (exitWorkDone) return;
   exitWorkDone = true;
-  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
 
 async function quitApp() {
@@ -639,6 +668,8 @@ ipcMain.handle("colors:add", (event, color: string) => { if (fromMainWindow(even
 ipcMain.handle("colors:remove", (event, color: string) => { if (fromMainWindow(event)) colorHistory.remove(String(color)); });
 ipcMain.handle("colors:clear", (event) => { if (fromMainWindow(event)) colorHistory.clear(); });
 ipcMain.handle("colors:pick", (event) => { if (fromMainWindow(event)) void windowTools.pickColor(); });
+ipcMain.handle("media:get", () => mediaSettings.get());
+ipcMain.handle("media:update", (event, patch) => (isMainWindow(event) ? mediaSettings.update(patch) : mediaSettings.get()));
 ipcMain.handle("timer:get", () => countdownTimer.get());
 ipcMain.handle("timer:start", (_event, input: { durationMs: number; label?: string }) => countdownTimer.start(Number(input?.durationMs), String(input?.label ?? "")));
 ipcMain.handle("timer:pause", () => countdownTimer.pause());
@@ -652,6 +683,7 @@ app.on("will-quit", () => {
   stickers.closeAll();
   clipHistory.dispose();
   stickyNotes.dispose();
+  recorder.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
@@ -687,6 +719,7 @@ powerMonitor.on("shutdown", () => {
 
 void app.whenReady().then(() => {
   traceStartup("whenReady");
+  displayMedia.install();
   startGoService();
   createTray();
   createWindow(!process.argv.includes("--hidden"));

@@ -1,6 +1,11 @@
 /// <reference types="vite/client" />
 
-import type { Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+
+/** What the hidden listening window is told to do. */
+export type ListenCommand =
+  | { type: "capture"; active: boolean; source: "mic" | "system" | "both"; micDeviceId: string }
+  | { type: "decode"; job: number; url: string };
 
 declare global {
   interface Window {
@@ -96,6 +101,59 @@ declare global {
         closeSticky: (id: string) => Promise<void>;
         openInApp: (id: string) => Promise<void>;
         onChange: (handler: (change: { id?: string }) => void) => () => void;
+      };
+      media?: {
+        get: () => Promise<MediaSettings>;
+        update: (patch: { recorder?: Partial<RecorderSettings>; transcription?: Partial<TranscriptionSettings> }) => Promise<MediaSettings>;
+        onChange: (handler: (settings: MediaSettings) => void) => () => void;
+      };
+      recorder?: {
+        state: () => Promise<RecorderState>;
+        /** Resolves with an error text when recording could not start. */
+        start: (kind: RecordingKind) => Promise<string | null>;
+        command: (command: RecorderCommand) => Promise<void>;
+        files: () => Promise<RecordingFile[]>;
+        folder: () => Promise<string>;
+        chooseFolder: () => Promise<string>;
+        open: (file: string) => Promise<string>;
+        reveal: (file: string) => Promise<void>;
+        rename: (file: string, name: string) => Promise<RecordingFile | string | null>;
+        remove: (file: string) => Promise<boolean>;
+        onState: (handler: (state: RecorderState) => void) => () => void;
+        onFiles: (handler: () => void) => () => void;
+        job: () => Promise<RecorderJob | null>;
+        event: (event: RecorderEvent) => void;
+        chunk: (chunk: Uint8Array) => void;
+        finish: (mime: string) => Promise<RecordingFile | string | null>;
+        abort: () => void;
+        close: () => void;
+        barSize: (width: number) => void;
+        onCommand: (handler: (command: RecorderCommand) => void) => () => void;
+      };
+      transcriber?: {
+        state: () => Promise<TranscriberState>;
+        start: () => Promise<string | null>;
+        stop: () => Promise<void>;
+        pause: (paused: boolean) => Promise<void>;
+        /** Reads a recording into a transcript. Resolves with the transcript id, or an error text. */
+        transcribeFile: (file: string) => Promise<{ id: string } | string>;
+        cancelFile: () => Promise<void>;
+        list: (query?: string) => Promise<Transcript[]>;
+        get: (id: string) => Promise<Transcript | null>;
+        rename: (id: string, title: string) => Promise<Transcript | null>;
+        remove: (id: string) => Promise<boolean>;
+        exportText: (id: string) => Promise<DataTransferResult>;
+        liveCaptions: () => Promise<string | null>;
+        onState: (handler: (state: TranscriberState) => void) => () => void;
+        onChange: (handler: (change: { id?: string }) => void) => () => void;
+        listenReady: () => Promise<ListenCommand | null>;
+        audio: (samples: Float32Array) => void;
+        listenError: (message: string) => void;
+        fileAudio: (result: { job: number; samples?: Float32Array; error?: string }) => void;
+        onListen: (handler: (command: ListenCommand) => void) => () => void;
+        captionsReady: () => Promise<void>;
+        captionAction: (action: "pause" | "resume" | "stop" | "hide" | "open") => void;
+        onCaption: (handler: (event: CaptionEvent) => void) => () => void;
       };
       timer: {
         get: () => Promise<TimerState>;
