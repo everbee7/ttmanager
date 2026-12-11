@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { MonitorX, Settings2 } from "lucide-react";
+import { AlertCircle, MonitorX, PanelRightClose, PanelRightOpen, RotateCw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
@@ -62,11 +62,44 @@ export function OptionsPopover({ label, children }: { label: string; children: R
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-50 w-[260px] rounded-[12px] border border-line bg-panel p-3 shadow-panel">
+        <Popover.Content align="end" sideOffset={6} className="anim-popover z-50 w-[260px] rounded-[12px] border border-line bg-panel p-3 shadow-panel">
           {children}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/** The details panel on the right of a page. It slides away when closed and gives its room to the page. */
+export function SidePanel({ open, label, children }: { open: boolean; label: string; children: ReactNode }) {
+  return (
+    <div className="side-panel" data-open={open} aria-hidden={!open} inert={!open}>
+      <aside aria-label={label} className="scroll-smooth-ui h-full w-[360px] overflow-auto rounded-[14px] border border-line bg-panel p-4 shadow-panel">{children}</aside>
+    </div>
+  );
+}
+
+/** Shows or hides a page's details panel. */
+export function SidePanelToggle({ open, onChange }: { open: boolean; onChange: (open: boolean) => void }) {
+  const label = open ? "Hide details" : "Show details";
+  return (
+    <button type="button" className={`focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line transition hover:bg-surface hover:text-ink ${open ? "text-accent" : "text-muted"}`} aria-label={label} aria-pressed={open} title={label} onClick={() => onChange(!open)}>
+      {open ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+    </button>
+  );
+}
+
+/** A page could not load its data: say so and offer another try. */
+export function LoadError({ title, message, retrying, onRetry }: { title: string; message: string; retrying: boolean; onRetry: () => void }) {
+  return (
+    <div className="anim-fade flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+      <AlertCircle size={28} className="text-urgent" />
+      <div className="text-[14px] font-medium">{title}</div>
+      <div className="max-w-[360px] text-[12px] text-muted">{message}</div>
+      <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] border border-line px-3 py-2 text-[13px] transition hover:bg-surface" onClick={onRetry} disabled={retrying}>
+        <RotateCw size={14} className={retrying ? "anim-spin" : ""} /> Try again
+      </button>
+    </div>
   );
 }
 

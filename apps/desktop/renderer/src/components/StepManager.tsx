@@ -45,8 +45,8 @@ export function StepManager({ open, steps, taskCounts, saving, error, onOpenChan
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
-        <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-60px)] w-[640px] max-w-[calc(100vw-40px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]" />
+        <Dialog.Content aria-describedby={undefined} className="anim-dialog fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-60px)] w-[640px] max-w-[calc(100vw-40px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <div>
               <Dialog.Title className="text-[17px] font-semibold">Board columns</Dialog.Title>

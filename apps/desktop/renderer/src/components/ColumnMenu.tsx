@@ -35,7 +35,7 @@ export function ColumnMenu({ label, color, taskCount, canMoveLeft, canMoveRight,
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-50 w-[220px] rounded-[12px] border border-line bg-panel p-1.5 shadow-panel">
+        <Popover.Content align="end" sideOffset={6} className="anim-popover z-50 w-[220px] rounded-[12px] border border-line bg-panel p-1.5 shadow-panel">
           {confirming ? (
             <div className="p-2">
               <p className="text-[13px] font-medium">Delete "{label}"?</p>

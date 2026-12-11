@@ -1,4 +1,4 @@
-import { Outlet, NavLink } from "react-router-dom";
+import { Outlet, NavLink, useLocation } from "react-router-dom";
 import { Activity, AppWindow, BellRing, CalendarDays, CheckSquare, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Plus, Timer as TimerIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { useUiStore } from "@/store/uiStore";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { Toaster } from "@/components/Toaster";
 import { useTimer } from "@/lib/useTimer";
 import { formatClock } from "@/components/ui";
 
@@ -26,6 +27,7 @@ const nav = [
 
 export function AppShell() {
   const navigate = useNavigate();
+  const location = useLocation();
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const setCollapsed = useUiStore((state) => state.setSidebarCollapsed);
   const commandPaletteOpen = useUiStore((state) => state.commandPaletteOpen);
@@ -33,7 +35,7 @@ export function AppShell() {
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot, refetchInterval: 30_000 });
   const activeMutations = useIsMutating();
   const [showActivity, setShowActivity] = useState(false);
-  const loadingLabel = !data ? "Loading schedule..." : activeMutations > 0 ? "Saving changes..." : "";
+  const loadingLabel = !data ? "Loading" : activeMutations > 0 ? "Saving" : "";
   useEffect(() => {
     if (!loadingLabel) {
       setShowActivity(false);
@@ -81,7 +83,7 @@ export function AppShell() {
         </div>
         <nav className="space-y-1">
           {nav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[14px] transition ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
+            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[14px] transition ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
               <item.icon size={18} />
               {!collapsed && <span>{item.label}</span>}
             </NavLink>
@@ -89,7 +91,7 @@ export function AppShell() {
         </nav>
       </motion.aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-line bg-panel/90 px-5">
+        <header className="relative flex h-14 items-center justify-between border-b border-line bg-panel/90 px-5">
           <button className="focus-ring flex items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-left text-muted hover:border-accent hover:text-ink" onClick={() => setCommandPaletteOpen(true)}>
             <Search size={16} />
             <span className="w-72 text-[13px]">Search tasks, periods, tags, and notes</span>
@@ -101,34 +103,23 @@ export function AppShell() {
               <Plus size={16} /> Add
             </button>
           </div>
+          {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
-          <Outlet />
+          <div key={location.pathname} className="anim-page h-full">
+            <Outlet />
+          </div>
         </main>
         <footer className="flex h-8 items-center justify-between border-t border-line bg-panel px-5 text-[12px] text-muted">
           <span className="flex items-center gap-3">
-            <span>Scheduler active</span>
+            <span className="inline-flex items-center gap-1.5">{showActivity && loadingLabel ? <><span className="h-3 w-3 shrink-0 rounded-full border-2 border-accent border-t-transparent anim-spin" /> {loadingLabel}</> : "Scheduler active"}</span>
             <FooterTimer onOpen={() => navigate("/timer")} />
           </span>
           <span>{data ? `${data.tasks.filter((t) => t.status !== "completed").length} open tasks` : "Connecting to local service"}</span>
         </footer>
       </div>
       <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} />
-      {showActivity && loadingLabel && <AppActivityOverlay label={loadingLabel} />}
-    </div>
-  );
-}
-
-function AppActivityOverlay({ label }: { label: string }) {
-  return (
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/25 backdrop-blur-[2px]">
-      <div className="flex min-w-72 items-center gap-3 rounded-[14px] border border-line bg-panel/95 px-5 py-4 shadow-panel">
-        <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-        <div>
-          <div className="text-[14px] font-semibold">{label}</div>
-          <div className="mt-0.5 text-[12px] text-muted">Working locally on this computer.</div>
-        </div>
-      </div>
+      <Toaster />
     </div>
   );
 }

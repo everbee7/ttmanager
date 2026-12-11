@@ -15,7 +15,7 @@ export function TemplateMenu() {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className="rounded-[10px] border border-line px-3 py-2 text-[13px] hover:bg-panel">Daily template</Popover.Trigger>
-      <Popover.Content className="z-50 w-80 rounded-[14px] border border-line bg-panel p-3 shadow-panel" align="end">
+      <Popover.Content sideOffset={6} className="anim-popover z-50 w-80 rounded-[14px] border border-line bg-panel p-3 shadow-panel" align="end">
         <div className="mb-3 text-[14px] font-semibold">Daily templates</div>
         <div className="flex gap-2">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
