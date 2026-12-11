@@ -39,6 +39,8 @@ const STILL_FRAME_MS = 1000;
 const KEY_FRAME_US = 4_000_000;
 /** The encoder is behind by this many frames: skip new ones until it catches up. */
 const MAX_QUEUED_FRAMES = 3;
+/** The most pixels one H.264 picture can hold (level 5.1). */
+const MAX_PICTURE = 9_400_000;
 
 /**
  * The H.264 flavour for a picture size: High profile, level 4.2 up to Full HD
@@ -79,13 +81,19 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
   const cleanup: (() => void)[] = [];
   const close = () => { for (const step of cleanup.splice(0)) { try { step(); } catch { /* already gone */ } } };
   try {
-    let display: MediaStream | null = null;
+    // One capture for each display the area lies on; the computer's sound comes with the first.
+    const displays: MediaStream[] = [];
     if (job.test) {
-      display = testPicture(job.fps, cleanup);
+      for (let index = 0; index < Math.max(1, job.parts?.length ?? 1); index++) displays.push(testPicture(job.fps, cleanup, index));
     } else if (job.kind === "screen" || job.systemAudio) {
-      display = await navigator.mediaDevices.getDisplayMedia({ video: job.kind === "screen" ? { frameRate: job.fps } : true, audio: job.systemAudio });
+      const count = job.kind === "screen" ? Math.max(1, job.parts?.length ?? 1) : 1;
+      for (let index = 0; index < count; index++) {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: job.kind === "screen" ? { frameRate: job.fps } : true, audio: index === 0 && job.systemAudio });
+        cleanup.push(() => stream.getTracks().forEach((track) => track.stop()));
+        displays.push(stream);
+      }
     }
-    if (display) cleanup.push(() => display!.getTracks().forEach((track) => track.stop()));
+    const display = displays[0] ?? null;
 
     let mic: MediaStream | null = null;
     if (job.mic && !job.test) {
@@ -202,13 +210,21 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
       };
     }
 
-    const screenTrack = display?.getVideoTracks()[0];
+    const tracks = displays.map((stream) => stream.getVideoTracks()[0]).filter((track): track is MediaStreamTrack => Boolean(track));
+    const screenTrack = tracks[0];
     if (!screenTrack) throw new Error("Couldn't capture the screen");
-    screenTrack.addEventListener("ended", () => endedHandler());
+    for (const track of tracks) track.addEventListener("ended", () => endedHandler());
     const settings = screenTrack.getSettings();
     const full = { width: settings.width ?? 1920, height: settings.height ?? 1080 };
+    // An area over several displays is put together from a piece of each.
+    const pieces = job.parts && job.parts.length > 1 && job.parts.length === tracks.length ? job.parts : null;
+    const whole = pieces ? job.size ?? { width: Math.max(...pieces.map((part) => part.x + part.crop.width)), height: Math.max(...pieces.map((part) => part.y + part.crop.height)) } : full;
+    // Two large displays side by side can be more than a video may hold: the picture is made smaller to fit.
+    const shrink = pieces ? Math.min(1, Math.sqrt(MAX_PICTURE / (whole.width * whole.height))) : 1;
     // Always a region with even sides, as video encoders need; the whole picture when none was chosen.
-    const crop = fitCrop(job.crop ?? { x: 0, y: 0, ...full }, full);
+    const crop = pieces
+      ? fitCrop({ x: 0, y: 0, width: whole.width * shrink, height: whole.height * shrink }, { width: Math.ceil(whole.width * shrink), height: Math.ceil(whole.height * shrink) })
+      : fitCrop(job.crop ?? { x: 0, y: 0, ...full }, full);
     const config = await videoConfig(crop.width, crop.height, job.fps, videoBitrate(crop.width, crop.height, job.fps, job.quality));
 
     const muxer = new Muxer({
@@ -268,16 +284,76 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
         frame.close();
       }
     };
-    const pictures = new MediaStreamTrackProcessor<VideoFrame>({ track: screenTrack }).readable.getReader();
-    cleanup.push(() => void pictures.cancel().catch(() => undefined));
+    // Several displays are drawn onto one sheet; the sheet becomes the picture when it is needed.
+    let renew = () => {};
+    if (pieces) {
+      const sheet = new OffscreenCanvas(crop.width, crop.height);
+      const pen = sheet.getContext("2d", { alpha: false });
+      if (!pen) throw new Error("Couldn't put the displays together");
+      pen.fillStyle = "#000";
+      pen.fillRect(0, 0, crop.width, crop.height);
+      let changed = true;
+      renew = () => {
+        if (!changed && latest) return;
+        changed = false;
+        const next = new VideoFrame(sheet, { timestamp: 0 });
+        latest?.close();
+        latest = next;
+      };
+      pieces.forEach((part, index) => {
+        const reader = new MediaStreamTrackProcessor<VideoFrame>({ track: tracks[index] }).readable.getReader();
+        cleanup.push(() => void reader.cancel().catch(() => undefined));
+        void (async () => {
+          for (;;) {
+            const { value: frame, done } = await reader.read();
+            if (done || !frame) return;
+            try {
+              if (stopped) return;
+              pen.drawImage(frame, part.crop.x, part.crop.y, part.crop.width, part.crop.height, part.x * shrink, part.y * shrink, part.crop.width * shrink, part.crop.height * shrink);
+              changed = true;
+              if (runningSince === null) continue;
+              const stamp = elapsedMs() * 1000;
+              if (stamp - lastStamp >= gap * 0.75) {
+                renew();
+                encode(stamp);
+              }
+            } finally {
+              frame.close();
+            }
+          }
+        })().catch(fail);
+      });
+    }
+    const pictures = pieces ? null : new MediaStreamTrackProcessor<VideoFrame>({ track: screenTrack }).readable.getReader();
+    cleanup.push(() => void pictures?.cancel().catch(() => undefined));
+    // Cutting the region out of a frame costs nothing when the frame allows it; when it doesn't, the pixels are copied.
+    let copyPixels = false;
+    const cutOut = async (frame: VideoFrame) => {
+      const seen = frame.visibleRect ?? { x: 0, y: 0, width: frame.codedWidth, height: frame.codedHeight };
+      // A display that changed resolution mid-recording gives frames the region no longer fits in.
+      if (crop.x + crop.width > seen.width || crop.y + crop.height > seen.height) return new VideoFrame(frame);
+      if (!copyPixels) {
+        try {
+          return new VideoFrame(frame, { visibleRect: { x: seen.x + crop.x, y: seen.y + crop.y, width: crop.width, height: crop.height } });
+        } catch {
+          copyPixels = true;
+        }
+      }
+      const bitmap = await createImageBitmap(frame, crop.x, crop.y, crop.width, crop.height);
+      try {
+        return new VideoFrame(bitmap, { timestamp: frame.timestamp });
+      } finally {
+        bitmap.close();
+      }
+    };
     void (async () => {
+      if (!pictures) return;
       for (;;) {
         const { value: frame, done } = await pictures.read();
         if (done || !frame) return;
         try {
-          // A display that changed resolution mid-recording gives frames the region no longer fits in.
-          const fits = crop.x + crop.width <= frame.codedWidth && crop.y + crop.height <= frame.codedHeight;
-          const cut = fits ? new VideoFrame(frame, { visibleRect: crop }) : new VideoFrame(frame);
+          const cut = await cutOut(frame);
+          if (stopped) { cut.close(); return; }
           latest?.close();
           latest = cut;
           if (runningSince === null) continue;
@@ -290,7 +366,9 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
       }
     })().catch(fail);
     const still = window.setInterval(() => {
-      if (runningSince !== null && performance.now() - lastEncodedAt >= STILL_FRAME_MS) encode(elapsedMs() * 1000);
+      if (runningSince === null || performance.now() - lastEncodedAt < STILL_FRAME_MS) return;
+      renew();
+      encode(elapsedMs() * 1000);
     }, 250);
     cleanup.push(() => window.clearInterval(still));
 
@@ -301,6 +379,7 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
       start: () => {
         if (runningSince !== null || stopped) return;
         runningSince = performance.now();
+        renew();
         encode(0, true);
       },
       stop: async () => {
@@ -311,6 +390,7 @@ export async function openCapture(job: RecorderJob, sink: Sink): Promise<Capture
         window.clearInterval(still);
         reading?.stop();
         // The picture on screen at the end lasts until the end.
+        renew();
         if (end * 1000 - lastStamp > gap) encode(end * 1000, true);
         if (video.state === "configured") await video.flush();
         if (sound?.state === "configured") await sound.flush();
@@ -386,16 +466,21 @@ type Rect = { x: number; y: number; width: number; height: number };
 // Chromium's frame-by-frame access to a track; not in TypeScript's own DOM types yet.
 declare const MediaStreamTrackProcessor: new <T>(init: { track: MediaStreamTrack }) => { readable: ReadableStream<T> };
 
-/** Keeps a region inside the picture, with the even sizes video encoders need. */
+/**
+ * Keeps a region inside the picture, starting on an even pixel and with even
+ * sizes: video frames hold their colour at half resolution, so a region can
+ * only be cut out of one on even pixels.
+ */
 export function fitCrop(crop: Rect, full: { width: number; height: number }): Rect {
   const even = (value: number) => Math.max(2, Math.floor(value / 2) * 2);
-  const x = Math.min(Math.max(0, Math.round(crop.x)), Math.max(0, full.width - 2));
-  const y = Math.min(Math.max(0, Math.round(crop.y)), Math.max(0, full.height - 2));
+  const start = (value: number, size: number) => Math.floor(Math.min(Math.max(0, Math.round(value)), Math.max(0, size - 2)) / 2) * 2;
+  const x = start(crop.x, full.width);
+  const y = start(crop.y, full.height);
   return { x, y, width: even(Math.min(crop.width, full.width - x)), height: even(Math.min(crop.height, full.height - y)) };
 }
 
 /** A moving picture for trying the recorder without capturing a real screen. */
-function testPicture(fps: number, cleanup: (() => void)[]) {
+function testPicture(fps: number, cleanup: (() => void)[], index = 0) {
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
   canvas.height = 720;
@@ -403,7 +488,8 @@ function testPicture(fps: number, cleanup: (() => void)[]) {
   let frame = 0;
   const draw = () => {
     frame++;
-    context.fillStyle = "#11131e";
+    // Each made-up display has its own colour, so the pieces of a joined picture can be told apart.
+    context.fillStyle = ["#11131e", "#14532d", "#1e3a8a"][index % 3];
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#ff9a1f";
     context.fillRect((frame * 8) % canvas.width, 300, 120, 120);

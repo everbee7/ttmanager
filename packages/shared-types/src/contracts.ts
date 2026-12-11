@@ -263,7 +263,7 @@ export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 /** `screens` is set when the picture joins several displays: where each one sits in the window, the pointer's first. */
 export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; screens?: Array<{ x: number; y: number; width: number; height: number }>; record?: OverlayRecord; pixels: Uint8Array };
 type OverlayBox = { x: number; y: number; width: number; height: number };
-/** What the area picker of the recorder starts from. Boxes are in picture pixels of this display. */
+/** What the area picker of the recorder starts from. Boxes are in pixels of the frozen picture. */
 export type OverlayRecord = { mic: boolean; systemAudio: boolean; windows: OverlayBox[]; last: OverlayBox | null };
 /** What to do with an edited screenshot. */
 export type ShotAction = "copy" | "save" | "pin" | "text";
@@ -343,6 +343,13 @@ export type RecordingFile = { path: string; name: string; kind: "video" | "audio
 export type RecorderJob = {
   kind: RecordingKind;
   crop: { x: number; y: number; width: number; height: number } | null;
+  /**
+   * An area that reaches over several displays: what to take from each display
+   * (in that display's own pixels) and where it goes in the recorded picture.
+   */
+  parts?: Array<{ crop: { x: number; y: number; width: number; height: number }; x: number; y: number }>;
+  /** The size of the recorded picture when it is put together from parts. */
+  size?: { width: number; height: number };
   mic: boolean;
   micDeviceId: string;
   systemAudio: boolean;

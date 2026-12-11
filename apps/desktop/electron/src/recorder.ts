@@ -12,7 +12,10 @@ export type RecordingFile = { path: string; name: string; kind: "video" | "audio
 type Area = { x: number; y: number; width: number; height: number };
 type Job = {
   kind: RecordingKind;
-  crop: { x: number; y: number; width: number; height: number } | null;
+  crop: Area | null;
+  /** An area over several displays: what to take from each (its own pixels) and where it goes in the picture. */
+  parts?: Array<{ crop: Area; x: number; y: number }>;
+  size?: { width: number; height: number };
   mic: boolean;
   micDeviceId: string;
   systemAudio: boolean;
@@ -27,7 +30,7 @@ type PageEvent =
 /** The file being written. Pieces arrive with their place in the file; `writing` ends when all of them are on disk. */
 type Output = { temp: string; fd: number; bytes: number; failed: Error | null; writing: Promise<void> };
 /** What the last screen recording captured, so it can be started again without choosing. */
-type Launch = { job: Job; region: Rectangle | null; displayId: number | null };
+type Launch = { job: Job; region: Rectangle | null; displayIds: number[] };
 type Deps = {
   createWindow: (options: Electron.BrowserWindowConstructorOptions, route: string) => BrowserWindow;
   overlay: ScreenOverlay;
@@ -138,50 +141,54 @@ export class Recorder {
       ...(test ? { test: true } : {})
     };
     if (kind === "audio" && !job.mic && !job.systemAudio) throw new Error("Turn on the microphone or computer sound first");
+    // A bar still showing how the last recording ended makes way for the new one.
+    this.dropBar();
     let region: Rectangle | null = null;
-    let displayId: number | null = null;
+    let displayIds: number[] = [];
     if (kind === "screen" && !test) {
       this.setState({ status: "picking", kind });
-      const windows = await Promise.race([this.deps.windows().catch(() => []), new Promise<Area[]>((resolve) => setTimeout(() => resolve([]), 700))]);
-      const pick = await this.deps.overlay.pick("record", undefined, { mic: job.mic, systemAudio: job.systemAudio, windows, last: settings.lastArea }).catch(() => null);
-      if (!pick) return this.reset();
-      if (pick.record) {
-        job.mic = Boolean(pick.record.mic);
-        job.systemAudio = Boolean(pick.record.systemAudio);
+      try {
+        const windows = await Promise.race([this.deps.windows().catch(() => []), new Promise<Area[]>((resolve) => setTimeout(() => resolve([]), 700))]);
+        const pick = await this.deps.overlay.pick("record", undefined, { mic: job.mic, systemAudio: job.systemAudio, windows, last: settings.lastArea }).catch(() => null);
+        const parts = pick ? displayParts(pick.area) : [];
+        if (!pick || !parts.length) return this.reset();
+        if (pick.record) {
+          job.mic = Boolean(pick.record.mic);
+          job.systemAudio = Boolean(pick.record.systemAudio);
+        }
+        displayIds = parts.map((part) => part.displayId);
+        if (parts.length > 1) {
+          // Each display is captured on its own; the recording puts the pieces together.
+          region = pick.bounds;
+          job.parts = parts.map((part) => ({ crop: part.crop, x: part.x, y: part.y }));
+          job.size = { width: pick.area.width, height: pick.area.height };
+        } else if (!parts[0].whole) {
+          region = pick.bounds;
+          job.crop = parts[0].crop;
+        }
+        // The choices made in the picker are the starting point next time.
+        this.deps.settings.update({ recorder: { mic: job.mic, systemAudio: job.systemAudio, ...(region ? { lastArea: region } : {}) } });
+      } catch (error) {
+        // Never left waiting for a choice that cannot come any more.
+        this.reset();
+        throw error;
       }
-      const display = screen.getDisplayMatching(pick.bounds);
-      displayId = display.id;
-      const whole = pick.bounds.width >= display.bounds.width - 2 && pick.bounds.height >= display.bounds.height - 2;
-      if (!whole) {
-        region = pick.bounds;
-        const scale = display.scaleFactor;
-        // Video encoders want even sizes.
-        const even = (value: number) => Math.max(2, Math.floor(value / 2) * 2);
-        job.crop = {
-          x: Math.round((pick.bounds.x - display.bounds.x) * scale),
-          y: Math.round((pick.bounds.y - display.bounds.y) * scale),
-          width: even(pick.bounds.width * scale),
-          height: even(pick.bounds.height * scale)
-        };
-      }
-      // The choices made in the picker are the starting point next time.
-      this.deps.settings.update({ recorder: { mic: job.mic, systemAudio: job.systemAudio, ...(region ? { lastArea: region } : {}) } });
     }
-    await this.launch({ job, region, displayId });
+    await this.launch({ job, region, displayIds });
   }
 
   /** Opens the bar, which does the recording. */
   private async launch(launch: Launch) {
-    const { job, region, displayId } = launch;
+    const { job, region, displayIds } = launch;
     try {
       this.job = job;
       this.launched = launch;
       this.setState({ status: "countdown", kind: job.kind });
-      const area = region ?? (displayId === null ? null : screen.getAllDisplays().find((display) => display.id === displayId)?.workArea) ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      const area = region ?? screen.getAllDisplays().find((display) => display.id === displayIds[0])?.workArea ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
       if (region) this.showFrame(region);
       const bar = this.showBar(area, Boolean(region));
       const needsDisplay = !job.test && (job.kind === "screen" || job.systemAudio);
-      if (needsDisplay) await this.deps.displayMedia.grant(bar.webContents.id, displayId, job.systemAudio);
+      if (needsDisplay) await this.deps.displayMedia.grant(bar.webContents.id, displayIds.length ? displayIds : null, job.systemAudio);
     } catch (error) {
       this.closeWindows();
       throw error;
@@ -318,13 +325,17 @@ export class Recorder {
     await removeFile(output.temp).catch(() => undefined);
   }
 
-  private closeWindows() {
+  private dropBar() {
     const bar = this.bar;
     this.bar = null;
     if (bar && !bar.isDestroyed()) {
       this.deps.displayMedia.revoke(bar.webContents.id);
       bar.destroy();
     }
+  }
+
+  private closeWindows() {
+    this.dropBar();
     this.hideFrame();
     // A bar closed mid-recording (it crashed, or the countdown was cancelled) leaves nothing running.
     if (this.state.status !== "idle" && this.state.status !== "picking") void this.abort(false);
@@ -499,6 +510,33 @@ export class Recorder {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+
+/**
+ * The displays an area (in screen pixels) lies on, left to right and top to
+ * bottom: what to take from each display, in its own pixels, and where that
+ * piece sits inside the area.
+ */
+function displayParts(area: Area) {
+  const parts: Array<{ displayId: number; crop: Area; x: number; y: number; whole: boolean }> = [];
+  for (const display of screen.getAllDisplays()) {
+    const origin = screen.dipToScreenRect(null, display.bounds);
+    const full = { x: origin.x, y: origin.y, width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
+    const left = Math.max(area.x, full.x);
+    const top = Math.max(area.y, full.y);
+    const right = Math.min(area.x + area.width, full.x + full.width);
+    const bottom = Math.min(area.y + area.height, full.y + full.height);
+    // A sliver of a neighbouring display is a slip of the hand, not something to record.
+    if (right - left < 8 || bottom - top < 8) continue;
+    parts.push({
+      displayId: display.id,
+      crop: { x: left - full.x, y: top - full.y, width: right - left, height: bottom - top },
+      x: left - area.x,
+      y: top - area.y,
+      whole: right - left >= full.width - 2 && bottom - top >= full.height - 2
+    });
+  }
+  return parts.sort((a, b) => a.x - b.x || a.y - b.y);
+}
 
 function timestamp(now = new Date()) {
   const two = (value: number) => String(value).padStart(2, "0");
