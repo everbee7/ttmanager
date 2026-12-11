@@ -261,12 +261,15 @@ export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 /** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
 /** `screens` is set when the picture joins several displays: where each one sits in the window, the pointer's first. */
-export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; screens?: Array<{ x: number; y: number; width: number; height: number }>; pixels: Uint8Array };
+export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; screens?: Array<{ x: number; y: number; width: number; height: number }>; record?: OverlayRecord; pixels: Uint8Array };
+type OverlayBox = { x: number; y: number; width: number; height: number };
+/** What the area picker of the recorder starts from. Boxes are in picture pixels of this display. */
+export type OverlayRecord = { mic: boolean; systemAudio: boolean; windows: OverlayBox[]; last: OverlayBox | null };
 /** What to do with an edited screenshot. */
 export type ShotAction = "copy" | "save" | "pin" | "text";
 export type OverlayResult =
   | { kind: "cancel" }
-  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction }
+  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } }
   | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 
@@ -314,6 +317,8 @@ export type RecorderSettings = {
   countdown: boolean;
   quality: "standard" | "high";
   fps: 30 | 60;
+  /** The area of the last screen recording, on the desktop; offered again in the picker. */
+  lastArea: { x: number; y: number; width: number; height: number } | null;
 };
 export type TranscriptSource = "mic" | "system" | "both";
 export type TranscriptionSettings = {
@@ -327,7 +332,7 @@ export type TranscriptionSettings = {
 };
 export type MediaSettings = { recorder: RecorderSettings; transcription: TranscriptionSettings };
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
-  recorder: { folder: "", mic: true, micDeviceId: "", systemAudio: true, countdown: true, quality: "standard", fps: 30 },
+  recorder: { folder: "", mic: true, micDeviceId: "", systemAudio: true, countdown: true, quality: "standard", fps: 30, lastArea: null },
   transcription: { auto: false, source: "mic", language: "auto", overlay: true }
 };
 export type RecorderStatus = "idle" | "picking" | "countdown" | "recording" | "paused" | "saving";
@@ -347,7 +352,7 @@ export type RecorderJob = {
   /** Development only: record a moving test picture and a test tone instead of the screen and the microphone. */
   test?: boolean;
 };
-export type RecorderCommand = "pause" | "resume" | "stop" | "discard" | "toggleMic";
+export type RecorderCommand = "pause" | "resume" | "stop" | "discard" | "toggleMic" | "restart";
 export type RecorderEvent =
   | { type: "state"; status: "countdown" | "recording" | "paused" | "saving"; elapsedMs: number; micMuted: boolean; hasMic: boolean }
   | { type: "error"; message: string };

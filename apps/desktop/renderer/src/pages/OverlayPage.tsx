@@ -1,17 +1,17 @@
-import { Monitor, Pin, Type, Video } from "lucide-react";
+import { Pin, Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OverlayFrame, OverlayMode } from "@shared/contracts";
 import { formatColor, rgbToHex, type Rgb } from "@/lib/color";
+import { RecordAreaPicker } from "@/components/RecordAreaPicker";
 import { ScreenshotEditor } from "@/components/ScreenshotEditor";
 
 type Meta = Omit<OverlayFrame, "pixels">;
 type Point = { x: number; y: number };
 
-type RegionMode = Exclude<OverlayMode, "color" | "shot">;
+type RegionMode = Exclude<OverlayMode, "color" | "shot" | "record">;
 const REGION_LABELS: Record<RegionMode, { label: string; icon: typeof Type }> = {
   text: { label: "Copy text", icon: Type },
-  pin: { label: "Pin", icon: Pin },
-  record: { label: "Drag the area to record", icon: Video }
+  pin: { label: "Pin", icon: Pin }
 };
 /** Pixels shown across the colour loupe, from closest to widest. */
 const LOUPE_SPANS = [7, 11, 15, 21, 31];
@@ -60,7 +60,9 @@ export function OverlayPage() {
         ? <ColorPicker key={meta.session} meta={meta} canvas={canvasRef} />
         : meta.mode === "shot"
           ? <ScreenshotEditor key={meta.session} meta={meta} canvas={canvasRef} />
-          : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
+          : meta.mode === "record"
+            ? <RecordAreaPicker key={meta.session} meta={meta} />
+            : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
     </div>
   );
 }
@@ -95,9 +97,7 @@ function useCancelKeys(session: number, extra?: (event: KeyboardEvent) => void) 
 function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
   const [start, setStart] = useState<Point | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
-  const wholeScreen = () => window.tt?.overlay.result(meta.session, { kind: "region", x: 0, y: 0, width: meta.width, height: meta.height });
-  // Recording can also take the whole screen: Enter, or the button at the top.
-  useCancelKeys(meta.session, (event) => { if (mode === "record" && event.key === "Enter") wholeScreen(); });
+  useCancelKeys(meta.session);
   const { label, icon: Icon } = REGION_LABELS[mode];
   // With several displays in one window, the label sits on the display the pointer is on.
   const home = (cursor && meta.screens?.find((item) => cursor.x >= item.x && cursor.x < item.x + item.width && cursor.y >= item.y && cursor.y < item.y + item.height)) || meta.screens?.[0] || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
@@ -154,15 +154,6 @@ function RegionSelect({ meta, mode }: { meta: Meta; mode: RegionMode }) {
       {!start && (
         <div style={{ left: home.x + home.width / 2, top: home.y + 20 }} className="pointer-events-none absolute flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-[#11131e]/90 px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-lg">
           <Icon size={15} className="text-accent" /> {label}
-          {mode === "record" && (
-            <button
-              className="pointer-events-auto -mr-2 ml-1 flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] font-semibold text-[#11131e] hover:opacity-90"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={wholeScreen}
-            >
-              <Monitor size={13} /> Whole screen <kbd className="rounded bg-black/15 px-1 text-[10px]">Enter</kbd>
-            </button>
-          )}
         </div>
       )}
     </div>

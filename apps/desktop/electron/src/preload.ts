@@ -162,9 +162,10 @@ contextBridge.exposeInMainWorld("tt", {
     // For the recording bar only.
     job: () => ipcRenderer.invoke("rec:job"),
     event: (event: unknown) => ipcRenderer.send("rec:event", event),
-    chunk: (chunk: Uint8Array) => ipcRenderer.send("rec:chunk", chunk),
-    finish: (mime: string) => ipcRenderer.invoke("rec:finish", mime),
+    chunk: (chunk: Uint8Array, position: number) => ipcRenderer.send("rec:chunk", chunk, position),
+    finish: (format: string) => ipcRenderer.invoke("rec:finish", format),
     abort: () => ipcRenderer.send("rec:abort"),
+    restart: () => ipcRenderer.send("rec:restart"),
     close: () => ipcRenderer.send("rec:close"),
     barSize: (width: number) => ipcRenderer.send("rec:barSize", width),
     onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)

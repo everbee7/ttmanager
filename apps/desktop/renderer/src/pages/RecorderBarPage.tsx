@@ -1,10 +1,10 @@
-import { AlertCircle, Check, FolderOpen, Mic, MicOff, Pause, Play, Square, Trash2, X } from "lucide-react";
+import { AlertCircle, Check, FolderOpen, Mic, MicOff, Pause, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { RecorderCommand, RecorderJob, RecordingFile } from "@shared/contracts";
-import { formatElapsed, openCapture, type Capture } from "@/lib/recorderEngine";
+import { formatBytes, formatElapsed, openCapture, type Capture } from "@/lib/recorderEngine";
 
 type Phase = "opening" | "countdown" | "recording" | "paused" | "saving" | "saved" | "error";
-const WIDTHS: Record<Phase, number> = { opening: 220, countdown: 250, recording: 348, paused: 348, saving: 220, saved: 430, error: 430 };
+const WIDTHS: Record<Phase, number> = { opening: 220, countdown: 250, recording: 396, paused: 396, saving: 220, saved: 470, error: 430 };
 
 /**
  * The bar that floats over the screen while recording. It does the recording
@@ -15,6 +15,8 @@ export function RecorderBarPage() {
   const [phase, setPhase] = useState<Phase>("opening");
   const [count, setCount] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [bytes, setBytes] = useState(0);
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [hasMic, setHasMic] = useState(false);
   const [hasAudio, setHasAudio] = useState(false);
@@ -33,15 +35,10 @@ export function RecorderBarPage() {
     if (!found) return;
     const bridge = found;
     let capture: Capture | null = null;
-    let recorder: MediaRecorder | null = null;
-    let sending = Promise.resolve();
     let ended = false;
     let discarded = false;
     let muted = false;
-    // Recorded time: what was gathered before the last resume, plus the stretch running now.
-    let banked = 0;
-    let runningSince: number | null = null;
-    const elapsedNow = () => banked + (runningSince === null ? 0 : performance.now() - runningSince);
+    const elapsedNow = () => capture?.elapsedMs() ?? 0;
     const timers: number[] = [];
     let status: Phase = "opening";
 
@@ -57,26 +54,26 @@ export function RecorderBarPage() {
 
     function begin() {
       if (ended || !capture) return;
-      recorder = new MediaRecorder(capture.stream, { mimeType: capture.mime, videoBitsPerSecond: capture.videoBitsPerSecond, audioBitsPerSecond: 160_000 });
-      recorder.ondataavailable = (event) => {
-        if (!event.data.size || discarded) return;
-        // One at a time, so the file gets the pieces in order.
-        sending = sending.then(async () => bridge.chunk(new Uint8Array(await event.data.arrayBuffer())));
-      };
-      recorder.onerror = () => fail("The recording stopped unexpectedly");
-      recorder.onstop = () => void finish();
-      recorder.start(1000);
-      runningSince = performance.now();
+      capture.start();
       go("recording");
       report("recording");
     }
 
     async function finish() {
+      if (discarded || !capture) return;
+      const format = capture.format;
+      try {
+        await capture.stop();
+      } catch (failure) {
+        capture.close();
+        setError(failure instanceof Error && failure.message ? `Couldn't finish the recording: ${failure.message}` : "Couldn't finish the recording");
+        go("error");
+        bridge.event({ type: "error", message: "failed" });
+        return;
+      }
+      capture.close();
       if (discarded) return;
-      const mime = capture?.mime ?? "";
-      capture?.close();
-      await sending.catch(() => undefined);
-      const result = await bridge.finish(mime);
+      const result = await bridge.finish(format);
       if (!result || typeof result === "string") {
         setError(result || "Nothing was recorded");
         go("error");
@@ -89,24 +86,23 @@ export function RecorderBarPage() {
     function stop() {
       if (ended) return;
       ended = true;
-      if (runningSince !== null) banked += performance.now() - runningSince;
-      runningSince = null;
+      capture?.pause();
       go("saving");
       report("saving");
-      if (recorder && recorder.state !== "inactive") recorder.stop();
-      else void finish();
+      void finish();
     }
 
-    function discard() {
+    function discard(again = false) {
       discarded = true;
       ended = true;
-      if (recorder && recorder.state !== "inactive") recorder.stop();
       capture?.close();
-      bridge.abort();
+      if (again) bridge.restart();
+      else bridge.abort();
     }
 
     control.current = (command) => {
       if (command === "discard") return discard();
+      if (command === "restart") return discard(true);
       if (ended) return;
       if (command === "stop") return status === "countdown" || status === "opening" ? discard() : stop();
       if (command === "toggleMic") {
@@ -117,15 +113,12 @@ export function RecorderBarPage() {
         if (status === "recording" || status === "paused") report(status);
         return;
       }
-      if (command === "pause" && recorder?.state === "recording") {
-        recorder.pause();
-        banked = elapsedNow();
-        runningSince = null;
+      if (command === "pause" && status === "recording") {
+        capture?.pause();
         go("paused");
         report("paused");
-      } else if (command === "resume" && recorder?.state === "paused") {
-        recorder.resume();
-        runningSince = performance.now();
+      } else if (command === "resume" && status === "paused") {
+        capture?.resume();
         go("recording");
         report("recording");
       }
@@ -137,7 +130,7 @@ export function RecorderBarPage() {
       if (!job) return bridge.close();
       setKind(job.kind);
       try {
-        capture = await openCapture(job);
+        capture = await openCapture(job, (data, position) => { if (!discarded) bridge.chunk(data, position); });
       } catch (failure) {
         return fail(failure instanceof Error && failure.message ? failure.message : "Couldn't start recording");
       }
@@ -145,6 +138,7 @@ export function RecorderBarPage() {
       setHasMic(capture.hasMic);
       setHasAudio(capture.hasAudio);
       capture.onEnded(() => stop());
+      capture.onError((message) => fail(message));
       if (job.countdownSeconds > 0) {
         go("countdown");
         report("countdown");
@@ -160,6 +154,7 @@ export function RecorderBarPage() {
     // The clock and the sound meter.
     const tick = window.setInterval(() => {
       setElapsed(elapsedNow());
+      setBytes(capture?.bytes() ?? 0);
       const level = capture && status === "recording" ? capture.level() : 0;
       meterRef.current?.style.setProperty("--level", String(level));
     }, 100);
@@ -184,10 +179,10 @@ export function RecorderBarPage() {
   }, [phase, hover]);
 
   useEffect(() => {
-    if (!confirmDiscard) return;
-    const timer = window.setTimeout(() => setConfirmDiscard(false), 3000);
+    if (!confirmDiscard && !confirmRestart) return;
+    const timer = window.setTimeout(() => { setConfirmDiscard(false); setConfirmRestart(false); }, 3000);
     return () => window.clearTimeout(timer);
-  }, [confirmDiscard]);
+  }, [confirmDiscard, confirmRestart]);
 
   const send = (command: RecorderCommand) => control.current(command);
   const live = phase === "recording" || phase === "paused";
@@ -208,22 +203,25 @@ export function RecorderBarPage() {
         {live && (
           <>
             <span className={`ml-1 h-2.5 w-2.5 shrink-0 rounded-full ${phase === "recording" ? "rec-dot bg-red-500" : "bg-amber-400"}`} />
-            <span className="w-[62px] shrink-0 text-[15px] font-semibold tabular-nums">{formatElapsed(elapsed)}</span>
+            <span className="shrink-0 leading-none">
+              <span className="block w-[62px] text-[15px] font-semibold tabular-nums">{formatElapsed(elapsed)}</span>
+              <span className={`mt-[3px] block text-[10px] tabular-nums ${phase === "paused" ? "font-medium text-amber-300" : "text-white/55"}`}>{phase === "paused" ? "Paused" : bytes > 0 ? formatBytes(bytes) : "\u00a0"}</span>
+            </span>
             <div ref={meterRef} className={`rec-meter flex h-5 flex-1 items-center gap-[3px] ${hasAudio ? "" : "opacity-0"}`} aria-hidden="true">
               {Array.from({ length: 9 }, (_, index) => <i key={index} style={{ "--weight": METER_SHAPE[index] } as React.CSSProperties} />)}
             </div>
-            {phase === "paused" && <span className="mr-1 text-[12px] font-medium text-amber-300">Paused</span>}
-            {confirmDiscard ? (
+            {confirmDiscard || confirmRestart ? (
               <>
-                <span className="text-[12px] text-white/80">Throw it away?</span>
-                <button className="note-no-drag rounded-full bg-red-500 px-2.5 py-1 text-[12px] font-semibold hover:bg-red-400" onClick={() => send("discard")}>Discard</button>
-                <BarButton label="Keep recording" onClick={() => setConfirmDiscard(false)}><X size={15} /></BarButton>
+                <span className="text-[12px] text-white/80">{confirmRestart ? "Start over?" : "Throw it away?"}</span>
+                <button className="note-no-drag rounded-full bg-red-500 px-2.5 py-1 text-[12px] font-semibold hover:bg-red-400" onClick={() => send(confirmRestart ? "restart" : "discard")}>{confirmRestart ? "Start over" : "Discard"}</button>
+                <BarButton label="Keep recording" onClick={() => { setConfirmDiscard(false); setConfirmRestart(false); }}><X size={15} /></BarButton>
               </>
             ) : (
               <>
                 {hasMic && <BarButton label={micMuted ? "Unmute microphone" : "Mute microphone"} active={micMuted} onClick={() => send("toggleMic")}>{micMuted ? <MicOff size={16} /> : <Mic size={16} />}</BarButton>}
                 <BarButton label={phase === "paused" ? "Resume" : "Pause"} onClick={() => send(phase === "paused" ? "resume" : "pause")}>{phase === "paused" ? <Play size={16} /> : <Pause size={16} />}</BarButton>
                 <button className="note-no-drag flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-400" aria-label="Stop and save" title="Stop and save" onClick={() => send("stop")}><Square size={13} fill="currentColor" /></button>
+                <BarButton label="Start over" onClick={() => setConfirmRestart(true)}><RotateCcw size={15} /></BarButton>
                 <BarButton label="Discard" onClick={() => setConfirmDiscard(true)}><Trash2 size={15} /></BarButton>
               </>
             )}
@@ -235,7 +233,7 @@ export function RecorderBarPage() {
         {phase === "saved" && saved && (
           <>
             <span className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-500/20 text-green-400"><Check size={16} strokeWidth={3} /></span>
-            <span className="min-w-0 flex-1 truncate px-1 text-[13px]" title={saved.name}><span className="font-semibold">Saved</span> <span className="text-white/70">· {saved.name}</span></span>
+            <span className="min-w-0 flex-1 truncate px-1 text-[13px]" title={saved.name}><span className="font-semibold">Saved</span> <span className="text-white/70">· {formatElapsed(elapsed)} · {formatBytes(saved.size)}</span></span>
             <button className="note-no-drag shrink-0 rounded-full bg-accent px-3 py-1 text-[12px] font-semibold text-[#11131e] hover:opacity-90" onClick={() => { void window.tt?.recorder?.open(saved.path); window.tt?.recorder?.close(); }}>{kind === "audio" ? "Play" : "Watch"}</button>
             <BarButton label="Show in folder" onClick={() => void window.tt?.recorder?.reveal(saved.path)}><FolderOpen size={16} /></BarButton>
             <BarButton label="Close" onClick={() => window.tt?.recorder?.close()}><X size={16} /></BarButton>

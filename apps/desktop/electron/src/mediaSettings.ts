@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type RecorderSettings = { folder: string; mic: boolean; micDeviceId: string; systemAudio: boolean; countdown: boolean; quality: "standard" | "high"; fps: 30 | 60 };
+export type RecorderSettings = { folder: string; mic: boolean; micDeviceId: string; systemAudio: boolean; countdown: boolean; quality: "standard" | "high"; fps: 30 | 60; lastArea: { x: number; y: number; width: number; height: number } | null };
 export type TranscriptionSettings = { auto: boolean; source: "mic" | "system" | "both"; language: string; overlay: boolean };
 export type MediaSettings = { recorder: RecorderSettings; transcription: TranscriptionSettings };
 
 const DEFAULTS: MediaSettings = {
-  recorder: { folder: "", mic: true, micDeviceId: "", systemAudio: true, countdown: true, quality: "standard", fps: 30 },
+  recorder: { folder: "", mic: true, micDeviceId: "", systemAudio: true, countdown: true, quality: "standard", fps: 30, lastArea: null },
   transcription: { auto: false, source: "mic", language: "auto", overlay: true }
 };
 
@@ -66,7 +66,8 @@ function normalize(input: unknown): MediaSettings {
       systemAudio: bool(recorder.systemAudio, DEFAULTS.recorder.systemAudio),
       countdown: bool(recorder.countdown, DEFAULTS.recorder.countdown),
       quality: recorder.quality === "high" ? "high" : "standard",
-      fps: recorder.fps === 60 ? 60 : 30
+      fps: recorder.fps === 60 ? 60 : 30,
+      lastArea: area(recorder.lastArea)
     },
     transcription: {
       auto: bool(transcription.auto, DEFAULTS.transcription.auto),
@@ -75,4 +76,11 @@ function normalize(input: unknown): MediaSettings {
       overlay: bool(transcription.overlay, DEFAULTS.transcription.overlay)
     }
   };
+}
+
+/** A rectangle on the desktop, or null when the saved value is not one. */
+function area(value: unknown) {
+  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const [x, y, width, height] = [raw.x, raw.y, raw.width, raw.height].map((part) => (typeof part === "number" && Number.isFinite(part) ? Math.round(part) : NaN));
+  return Number.isNaN(x + y + width + height) || width < 8 || height < 8 ? null : { x, y, width, height };
 }

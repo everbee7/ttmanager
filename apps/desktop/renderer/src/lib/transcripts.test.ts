@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanCaption, FRAME, resampleTo16k, SpeechSegmenter, type SegmenterOptions } from "../../../electron/src/speechSegmenter";
 import { mixDown } from "./listenEngine";
-import { fitCrop, formatBytes, formatElapsed, videoBitrate } from "./recorderEngine";
+import { avcCodec, fitCrop, formatBytes, formatElapsed, videoBitrate } from "./recorderEngine";
 import { languageName, transcriptHtml, transcriptText, transcriptTitle } from "./transcripts";
 
 const OPTIONS: SegmenterOptions = { startThreshold: 0.5, endThreshold: 0.35, minSpeechFrames: 3, endSilenceFrames: 4, maxFrames: 20, prerollFrames: 5, tailFrames: 1 };
@@ -112,6 +112,13 @@ describe("recorder helpers", () => {
     expect(clipped.y + clipped.height).toBeLessThanOrEqual(1080);
     expect(clipped.width % 2).toBe(0);
     expect(clipped.height % 2).toBe(0);
+  });
+
+  it("picks a video level that fits the picture", () => {
+    expect(avcCodec(1280, 720)).toBe("avc1.64002A");
+    expect(avcCodec(1920, 1080)).toBe("avc1.64002A");
+    expect(avcCodec(2560, 1440)).toBe("avc1.640033");
+    expect(avcCodec(3840, 2160)).toBe("avc1.640033");
   });
 
   it("asks for more bits for a bigger or better picture", () => {

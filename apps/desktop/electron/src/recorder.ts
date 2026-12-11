@@ -9,6 +9,7 @@ export type RecordingKind = "screen" | "audio";
 type Status = "idle" | "picking" | "countdown" | "recording" | "paused" | "saving";
 export type RecorderState = { status: Status; kind: RecordingKind | null; elapsedMs: number; updatedAtMs: number; micMuted: boolean; hasMic: boolean };
 export type RecordingFile = { path: string; name: string; kind: "video" | "audio"; size: number; modifiedAtMs: number };
+type Area = { x: number; y: number; width: number; height: number };
 type Job = {
   kind: RecordingKind;
   crop: { x: number; y: number; width: number; height: number } | null;
@@ -23,7 +24,10 @@ type Job = {
 type PageEvent =
   | { type: "state"; status: "countdown" | "recording" | "paused" | "saving"; elapsedMs: number; micMuted: boolean; hasMic: boolean }
   | { type: "error"; message: string };
-type Output = { temp: string; stream: fs.WriteStream; bytes: number; failed: Error | null };
+/** The file being written. Pieces arrive with their place in the file; `writing` ends when all of them are on disk. */
+type Output = { temp: string; fd: number; bytes: number; failed: Error | null; writing: Promise<void> };
+/** What the last screen recording captured, so it can be started again without choosing. */
+type Launch = { job: Job; region: Rectangle | null; displayId: number | null };
 type Deps = {
   createWindow: (options: Electron.BrowserWindowConstructorOptions, route: string) => BrowserWindow;
   overlay: ScreenOverlay;
@@ -33,13 +37,16 @@ type Deps = {
   notify: (channel: "rec:state" | "rec:files", payload: unknown) => void;
   isMain: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
   mainWindow: () => BrowserWindow | null;
+  /** The frames of the windows on screen, front to back, in screen pixels. */
+  windows: () => Promise<Area[]>;
 };
 
-const BAR = { width: 348, height: 56 };
+const BAR = { width: 396, height: 56 };
 const VIDEO_EXT = new Set([".mp4", ".webm", ".mkv"]);
 const AUDIO_EXT = new Set([".m4a", ".weba", ".mp3", ".wav", ".ogg"]);
 const BORDER = 3;
 const MAX_CHUNK = 64 * 1024 * 1024;
+const MAX_FILE = 64 * 1024 * 1024 * 1024;
 
 /**
  * Records the screen (all of it or a dragged region) or only sound, to a file.
@@ -54,6 +61,9 @@ export class Recorder {
   private frame: BrowserWindow | null = null;
   private job: Job | null = null;
   private output: Output | null = null;
+  private launched: Launch | null = null;
+  /** Ends when the recording that is being saved has its file. */
+  private saved: Promise<unknown> = Promise.resolve();
   /** Paths the app itself listed or saved; only these may be opened, renamed or deleted from a page. */
   private known = new Set<string>();
 
@@ -61,9 +71,15 @@ export class Recorder {
     const fromBar = (event: IpcMainEvent | IpcMainInvokeEvent) => Boolean(this.bar && !this.bar.isDestroyed() && event.sender.id === this.bar.webContents.id);
     ipcMain.handle("rec:job", (event) => (fromBar(event) ? this.job : null));
     ipcMain.on("rec:event", (event, payload: PageEvent) => { if (fromBar(event)) this.onPageEvent(payload); });
-    ipcMain.on("rec:chunk", (event, chunk: Uint8Array) => { if (fromBar(event)) this.write(chunk); });
-    ipcMain.handle("rec:finish", (event, mime: string) => (fromBar(event) ? this.finish(String(mime)) : null));
+    ipcMain.on("rec:chunk", (event, chunk: Uint8Array, position: number) => { if (fromBar(event)) this.write(chunk, Number(position)); });
+    ipcMain.handle("rec:finish", (event, format: string) => {
+      if (!fromBar(event)) return null;
+      const done = this.finish(format === "mp3" ? "mp3" : "mp4");
+      this.saved = done.catch(() => undefined);
+      return done;
+    });
     ipcMain.on("rec:abort", (event) => { if (fromBar(event)) void this.abort(); });
+    ipcMain.on("rec:restart", (event) => { if (fromBar(event)) void this.restart(); });
     ipcMain.on("rec:close", (event) => { if (fromBar(event)) this.closeWindows(); });
     ipcMain.on("rec:barSize", (event, width: number) => { if (fromBar(event)) this.resizeBar(Number(width)); });
 
@@ -126,8 +142,13 @@ export class Recorder {
     let displayId: number | null = null;
     if (kind === "screen" && !test) {
       this.setState({ status: "picking", kind });
-      const pick = await this.deps.overlay.pick("record").catch(() => null);
+      const windows = await Promise.race([this.deps.windows().catch(() => []), new Promise<Area[]>((resolve) => setTimeout(() => resolve([]), 700))]);
+      const pick = await this.deps.overlay.pick("record", undefined, { mic: job.mic, systemAudio: job.systemAudio, windows, last: settings.lastArea }).catch(() => null);
       if (!pick) return this.reset();
+      if (pick.record) {
+        job.mic = Boolean(pick.record.mic);
+        job.systemAudio = Boolean(pick.record.systemAudio);
+      }
       const display = screen.getDisplayMatching(pick.bounds);
       displayId = display.id;
       const whole = pick.bounds.width >= display.bounds.width - 2 && pick.bounds.height >= display.bounds.height - 2;
@@ -143,14 +164,23 @@ export class Recorder {
           height: even(pick.bounds.height * scale)
         };
       }
+      // The choices made in the picker are the starting point next time.
+      this.deps.settings.update({ recorder: { mic: job.mic, systemAudio: job.systemAudio, ...(region ? { lastArea: region } : {}) } });
     }
+    await this.launch({ job, region, displayId });
+  }
+
+  /** Opens the bar, which does the recording. */
+  private async launch(launch: Launch) {
+    const { job, region, displayId } = launch;
     try {
       this.job = job;
-      this.setState({ status: "countdown", kind });
-      const area = region ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      this.launched = launch;
+      this.setState({ status: "countdown", kind: job.kind });
+      const area = region ?? (displayId === null ? null : screen.getAllDisplays().find((display) => display.id === displayId)?.workArea) ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
       if (region) this.showFrame(region);
       const bar = this.showBar(area, Boolean(region));
-      const needsDisplay = !test && (kind === "screen" || job.systemAudio);
+      const needsDisplay = !job.test && (job.kind === "screen" || job.systemAudio);
       if (needsDisplay) await this.deps.displayMedia.grant(bar.webContents.id, displayId, job.systemAudio);
     } catch (error) {
       this.closeWindows();
@@ -158,14 +188,33 @@ export class Recorder {
     }
   }
 
-  /** Called when the app quits: keep what was recorded so far. */
+  /** Throws away what was recorded and starts over with the same area and sound. */
+  private async restart() {
+    const launch = this.launched;
+    await this.abort();
+    if (launch && !this.isBusy()) await this.launch(launch).catch(() => undefined);
+  }
+
+  /**
+   * Called when the app quits. The file only becomes playable when its index
+   * is written at the end, so a running recording is stopped and saved first.
+   */
   async shutdown() {
-    if (!this.output) return;
+    // A short recording may still be entirely in the bar's memory, with no file yet.
+    const live = Boolean(this.bar && !this.bar.isDestroyed() && (this.state.status === "recording" || this.state.status === "paused"));
+    if (!live && !this.output) return;
+    if (live && this.bar) {
+      const before = this.saved;
+      this.bar.webContents.send("rec:command", "stop");
+      for (let waited = 0; waited < 1800 && this.saved === before; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await Promise.race([this.saved, new Promise((resolve) => setTimeout(resolve, 1800))]);
     const output = this.output;
+    if (!output) return;
+    // Not saved in time: the half-written file cannot be played, so it is not left behind.
     this.output = null;
-    await new Promise<void>((resolve) => output.stream.end(() => resolve()));
-    if (output.bytes > 0 && !output.failed) await fs.promises.rename(output.temp, output.temp.replace(/\.part$/, "")).catch(() => undefined);
-    else await fs.promises.rm(output.temp, { force: true }).catch(() => undefined);
+    await closeOutput(output);
+    await removeFile(output.temp).catch(() => undefined);
   }
 
   dispose() {
@@ -173,7 +222,7 @@ export class Recorder {
   }
 
   private command(command: string) {
-    if (!["pause", "resume", "stop", "discard", "toggleMic"].includes(command)) return;
+    if (!["pause", "resume", "stop", "discard", "toggleMic", "restart"].includes(command)) return;
     if (this.state.status === "picking") {
       if (command === "stop" || command === "discard") this.deps.overlay.cancel();
       return;
@@ -203,25 +252,33 @@ export class Recorder {
     this.setState({ status: "idle", kind: null, elapsedMs: 0, micMuted: false, hasMic: false });
   }
 
-  private write(chunk: Uint8Array) {
+  private write(chunk: Uint8Array, position: number) {
     if (!chunk || !chunk.byteLength || chunk.byteLength > MAX_CHUNK || !this.job) return;
+    if (!Number.isSafeInteger(position) || position < 0 || position > MAX_FILE) return;
     try {
       if (!this.output) {
         const folder = this.folder(true);
         const temp = path.join(folder, `${this.job.kind === "audio" ? "Audio" : "Recording"} ${timestamp()}.part`);
-        const output: Output = { temp, stream: fs.createWriteStream(temp), bytes: 0, failed: null };
-        output.stream.on("error", (error) => { output.failed = error; });
-        this.output = output;
+        this.output = { temp, fd: fs.openSync(temp, "w"), bytes: 0, failed: null, writing: Promise.resolve() };
       }
-      this.output.bytes += chunk.byteLength;
-      this.output.stream.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      const output = this.output;
+      output.bytes = Math.max(output.bytes, position + chunk.byteLength);
+      const data = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      // One piece at a time, each at its own place: the index and the sizes are filled in after the sound and picture.
+      output.writing = output.writing.then(() => new Promise<void>((resolve) => {
+        if (output.failed) return resolve();
+        fs.write(output.fd, data, 0, data.length, position, (error) => {
+          if (error) output.failed = error;
+          resolve();
+        });
+      }));
     } catch (error) {
       if (this.output) this.output.failed = error as Error;
     }
   }
 
   /** The recording is complete: give the file its name. Returns the file, or an error text. */
-  private async finish(mime: string): Promise<RecordingFile | string> {
+  private async finish(format: "mp4" | "mp3"): Promise<RecordingFile | string> {
     const output = this.output;
     const job = this.job;
     this.output = null;
@@ -230,13 +287,13 @@ export class Recorder {
       this.reset();
       return "Nothing was recorded";
     }
-    await new Promise<void>((resolve) => output.stream.end(() => resolve()));
+    await closeOutput(output);
     this.reset();
     if (output.failed) {
-      await fs.promises.rm(output.temp, { force: true }).catch(() => undefined);
+      await removeFile(output.temp).catch(() => undefined);
       return `Couldn't save the recording: ${output.failed.message}`;
     }
-    const ext = job.kind === "audio" ? (mime.includes("mp4") ? ".m4a" : ".weba") : mime.includes("mp4") ? ".mp4" : ".webm";
+    const ext = format === "mp3" ? ".mp3" : ".mp4";
     const target = output.temp.replace(/\.part$/, ext);
     try {
       await renameWithRetry(output.temp, target);
@@ -257,8 +314,8 @@ export class Recorder {
     this.reset();
     if (close) this.closeWindows();
     if (!output) return;
-    await new Promise<void>((resolve) => output.stream.end(() => resolve()));
-    await fs.promises.rm(output.temp, { force: true }).catch(() => undefined);
+    await closeOutput(output);
+    await removeFile(output.temp).catch(() => undefined);
   }
 
   private closeWindows() {
@@ -320,7 +377,7 @@ export class Recorder {
   private resizeBar(width: number) {
     const bar = this.bar;
     if (!bar || bar.isDestroyed() || !Number.isFinite(width)) return;
-    const next = clamp(Math.round(width), 200, 560);
+    const next = clamp(Math.round(width), 200, 600);
     const bounds = bar.getBounds();
     if (bounds.width === next) return;
     const display = screen.getDisplayMatching(bounds).workArea;
@@ -446,6 +503,17 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 function timestamp(now = new Date()) {
   const two = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+}
+
+/** Deletes a file the app wrote itself. A virus scanner can hold a new file for a moment, so it is tried a few times. */
+function removeFile(file: string) {
+  return fs.promises.rm(file, { force: true, maxRetries: 20, retryDelay: 150 });
+}
+
+/** Waits for the pieces still on their way to the disk, then closes the file. */
+async function closeOutput(output: Output) {
+  await output.writing;
+  await new Promise<void>((resolve) => fs.close(output.fd, () => resolve()));
 }
 
 /** A virus scanner can hold a file that was just written for a moment. */

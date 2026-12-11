@@ -3,12 +3,14 @@ import type { Rgb } from "./color";
 
 export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
 export type ShotAction = "copy" | "save" | "pin" | "text";
-export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction };
+export type RegionPick = { image: NativeImage; bounds: Rectangle; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } };
+/** What the recorder's area picker starts from: the sound switches, the windows on screen (screen pixels, front to back) and the last area (desktop coordinates). */
+export type RecordContext = { mic: boolean; systemAudio: boolean; windows: Rectangle[]; last: Rectangle | null };
 /** A frozen picture: one display, or every display joined into one (`display` is null, `area` is in screen pixels). */
 type Shot = { display: Display | null; image: NativeImage; area: Rectangle; screens?: Rectangle[] };
 type OverlayResult =
   | { kind: "cancel" }
-  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction }
+  | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } }
   | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 type Session = {
@@ -16,6 +18,7 @@ type Session = {
   mode: OverlayMode;
   shots: Map<number, Shot>;
   onColor?: (rgb: Rgb) => void;
+  record?: RecordContext;
   finish: (pick: RegionPick | null) => void;
   timeout: NodeJS.Timeout;
 };
@@ -64,14 +67,14 @@ export class ScreenOverlay {
    * Region modes resolve with the selected picture, or null when cancelled.
    * Colour mode reports each picked colour through onColor and resolves null.
    */
-  async pick(mode: OverlayMode, onColor?: (rgb: Rgb) => void): Promise<RegionPick | null> {
+  async pick(mode: OverlayMode, onColor?: (rgb: Rgb) => void, record?: RecordContext): Promise<RegionPick | null> {
     if (this.isActive()) return null;
     this.starting = true;
     try {
       const shots = await captureDisplays();
       if (!shots.length) throw new Error("Couldn't capture the screen");
       return await new Promise<RegionPick | null>((resolve) => {
-        const session: Session = { id: ++this.counter, mode, shots: new Map(), onColor, finish: resolve, timeout: setTimeout(() => this.end(null), mode === "shot" ? EDIT_TIMEOUT_MS : PICK_TIMEOUT_MS) };
+        const session: Session = { id: ++this.counter, mode, shots: new Map(), onColor, record, finish: resolve, timeout: setTimeout(() => this.end(null), mode === "shot" ? EDIT_TIMEOUT_MS : PICK_TIMEOUT_MS) };
         this.session = session;
         const joined = shots.length > 1 && JOINED_MODES.includes(mode) ? joinShots(shots) : null;
         for (const shot of joined ? [joined] : shots) void this.present(session, shot, shots).catch(() => this.end(null));
@@ -106,6 +109,7 @@ export class ScreenOverlay {
       height: size.height,
       scale,
       screens: shot.screens?.map((part) => ({ x: (part.x - shot.area.x) / scale, y: (part.y - shot.area.y) / scale, width: part.width / scale, height: part.height / scale })),
+      record: session.mode === "record" && session.record ? recordInfo(session.record, shot) : undefined,
       pixels: shot.image.toBitmap()
     });
     // Never leave a pick running that the user can't see.
@@ -158,6 +162,7 @@ export class ScreenOverlay {
     this.end({
       image,
       action,
+      record: session.mode === "record" && result.kind === "region" && result.record ? { mic: Boolean(result.record.mic), systemAudio: Boolean(result.record.systemAudio) } : undefined,
       bounds: placeOf(shot, { x, y, width, height })
     });
   }
@@ -278,6 +283,22 @@ function joinShots(shots: Shot[]): Shot | null {
   const pointer = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
   const screens = [...shots].sort((a, b) => Number(b.display?.id === pointer) - Number(a.display?.id === pointer)).map((shot) => shot.area);
   return { display: null, image: nativeImage.createFromBitmap(pixels, { width, height }), area: { x: left, y: top, width, height }, screens };
+}
+
+/** The picker's starting point for one display, in that picture's own pixels. */
+function recordInfo(record: RecordContext, shot: Shot) {
+  const size = shot.image.getSize();
+  const inside = (box: Rectangle) => {
+    const x = Math.max(0, box.x - shot.area.x);
+    const y = Math.max(0, box.y - shot.area.y);
+    const right = Math.min(size.width, box.x - shot.area.x + box.width);
+    const bottom = Math.min(size.height, box.y - shot.area.y + box.height);
+    return right - x >= 16 && bottom - y >= 16 ? { x, y, width: right - x, height: bottom - y } : null;
+  };
+  // A window partly on another display is offered as the part that is on this one.
+  const windows = record.windows.slice(0, 200).map((box) => inside(box)).filter((box): box is Rectangle => box !== null);
+  const last = record.last && shot.display && screen.getDisplayMatching(record.last).id === shot.display.id ? inside(screen.dipToScreenRect(null, record.last)) : null;
+  return { mic: record.mic, systemAudio: record.systemAudio, windows, last };
 }
 
 /** Lays the window over an area given in screen pixels; false when the system won't allow it. */
