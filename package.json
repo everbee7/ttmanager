@@ -1,6 +1,6 @@
 {
   "name": "ttmanager",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "description": "Windows desktop time planner and task manager",
   "main": "apps/desktop/electron/dist/main.cjs",
@@ -103,6 +103,7 @@
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true
     },
+    "afterPack": "scripts/patch-portable-launcher.cjs",
     "afterSign": "scripts/clean-rcedit-temp.cjs"
   }
 }
