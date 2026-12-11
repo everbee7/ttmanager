@@ -27,9 +27,12 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 html {
-  scrollbar-color: hsl(var(--line)) hsl(var(--surface));
   scroll-behavior: smooth;
 }
+/* Scrollbars float over the content (overlay scrollbars are switched on in the
+   main process): a slim thumb appears while scrolling or pointing at it, then
+   fades, and never takes space from the page. */
+* { scrollbar-color: hsl(226 16% 66% / 0.55) transparent; }
 body {
   margin: 0;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -44,23 +47,7 @@ button, input, select, textarea { font: inherit; }
 button {
   color: inherit;
 }
-*::-webkit-scrollbar {
-  width: 11px;
-  height: 11px;
-}
-*::-webkit-scrollbar-track {
-  background: hsl(var(--surface));
-}
-*::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, hsl(var(--line)), hsl(226 20% 30%));
-  border: 3px solid hsl(var(--surface));
-  border-radius: 999px;
-}
-*::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--accent));
-}
 .scroll-smooth-ui {
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .line-clamp-2 {
@@ -118,7 +105,9 @@ button {
 .rich-text input[type="checkbox"] { accent-color: hsl(var(--accent)); width: 14px; height: 14px; }
 .rich-text-editor { min-height: 104px; }
 .rich-text-compact .rich-text-editor { min-height: 60px; }
-.rich-text-fill .rich-text-editor { min-height: 100%; }
+/* The text box itself fills the whole area, so a click anywhere lands in it. */
+.rich-text-fill { display: flex; flex-direction: column; cursor: text; }
+.rich-text-fill .rich-text-editor { flex: 1 0 auto; min-height: 0; }
 /* A note on the desktop: dark ink on coloured paper, whatever the app theme. */
 .note-paper { --ink: 224 28% 14%; --muted: 224 12% 36%; --line: 224 10% 62%; --surface: 0 0% 100%; --panel: 0 0% 100%; --accent: 24 95% 38%; color: hsl(var(--ink)); }
 .note-paper .note-toolbar { opacity: 0; transition: opacity .12s; }
@@ -163,8 +152,6 @@ button {
 .anim-popover { transform-origin: var(--radix-popover-content-transform-origin); }
 .anim-popover[data-state="open"] { animation: ui-popover 0.14s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .anim-popover[data-state="closed"] { animation: ui-popover-out 0.1s ease-in forwards; }
-/* Lists inside popovers: a slim scrollbar without arrows. */
-.thin-scroll { scrollbar-width: thin; scrollbar-color: hsl(var(--line)) transparent; }
 /* Page changes fade in; no movement, so fixed children stay where they are. */
 .anim-page { animation: ui-fade 0.16s ease-out; }
 /* Rows and cards that arrive one after another. */

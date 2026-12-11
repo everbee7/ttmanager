@@ -134,6 +134,8 @@ if (!gotLock) app.quit();
 const appId = "com.local.ttmanager";
 app.setAppUserModelId(appId);
 app.disableHardwareAcceleration();
+// Scrollbars that float over the content and fade when idle, instead of a fixed bar.
+app.commandLine.appendSwitch("enable-features", "OverlayScrollbar,FluentOverlayScrollbar");
 
 function createWindow(show = true) {
   traceStartup(`createWindow show=${show}`);

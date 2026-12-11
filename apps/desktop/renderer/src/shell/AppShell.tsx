@@ -83,8 +83,8 @@ export function AppShell() {
         </div>
         <nav className="space-y-1">
           {nav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[14px] transition ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
-              <item.icon size={18} />
+            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
+              <item.icon size={18} className="shrink-0" />
               {!collapsed && <span>{item.label}</span>}
             </NavLink>
           ))}

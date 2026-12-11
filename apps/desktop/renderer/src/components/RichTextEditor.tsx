@@ -29,6 +29,8 @@ type Props = {
 export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact, layout = "boxed", autoFocus }: Props) {
   // Only reload content when the task changes, not on every keystroke.
   const initial = useMemo(() => contentToHtml(value), [resetKey]);
+  // In the fill layouts the padding belongs to the text box, so the whole area is editable.
+  const fillClass = layout === "sticky" ? " px-3 pb-1 pt-1" : layout === "fill" ? " px-5 py-4" : "";
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -40,7 +42,7 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
       Placeholder.configure({ placeholder: placeholder ?? "Write something..." })
     ],
     content: initial,
-    editorProps: { attributes: { class: "rich-text rich-text-editor focus:outline-none", "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" } },
+    editorProps: { attributes: { class: `rich-text rich-text-editor focus:outline-none${fillClass}`, "aria-label": label ?? "Content", role: "textbox", "aria-multiline": "true" } },
     onUpdate: ({ editor: current }) => onChange(current.getHTML()),
     autofocus: autoFocus ? "end" : false,
     immediatelyRender: true
@@ -55,7 +57,7 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
     return (
       <div className="flex h-full min-h-0 flex-col">
         {editor && !sticky && <Toolbar editor={editor} />}
-        <EditorContent editor={editor} className={`rich-text-fill scroll-smooth-ui min-h-0 flex-1 overflow-auto font-normal text-ink ${sticky ? "px-3 pb-1 pt-1 text-[13.5px]" : "px-5 py-4 text-[14px]"}`} onClick={(event) => { if (event.target === event.currentTarget) editor?.commands.focus("end"); }} />
+        <EditorContent editor={editor} className={`rich-text-fill scroll-smooth-ui min-h-0 flex-1 overflow-auto font-normal text-ink ${sticky ? "text-[13.5px]" : "text-[14px]"}`} onClick={(event) => { if (event.target === event.currentTarget) editor?.commands.focus("end"); }} />
         {editor && sticky && <Toolbar editor={editor} basic />}
       </div>
     );
