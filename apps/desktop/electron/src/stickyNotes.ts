@@ -43,10 +43,9 @@ type Options = {
 const DEFAULT_SIZE = { width: 280, height: 260 };
 const MIN_SIZE = { width: 220, height: 150 };
 const MAX_NEW_SIZE = { width: 900, height: 900 };
-const WM_NCLBUTTONDBLCLK = 0x00a3;
-const HTCAPTION = 2;
-/** A rolled-up note is only its title bar. */
-const BAR_HEIGHT = 34;
+/** A rolled-up note is only its title bar: the same height as the bar of an open note. */
+const BAR_HEIGHT = 40;
+const DRAG_LIMIT_MS = 120_000;
 const PAPER: Record<string, string> = { yellow: "#FDF3B4", green: "#D3F2C4", blue: "#CFE6FB", pink: "#FBD3E0", purple: "#E3D7FA", gray: "#E7E9EE" };
 
 /**
@@ -59,6 +58,8 @@ export class StickyNotes {
   private boundsTimers = new Map<string, NodeJS.Timeout>();
   /** Notes that are rolled up, with the height each goes back to. */
   private rolled = new Map<string, number>();
+  /** Notes being dragged by their bar. */
+  private drags = new Map<string, NodeJS.Timeout>();
   /** The size the last note was dragged to: the next new note starts with it. */
   private lastSize = { ...DEFAULT_SIZE };
   private hidden = false;
@@ -132,6 +133,14 @@ export class StickyNotes {
     ipcMain.handle("notes:deleteLabel", guard(async (event, id: string) => {
       await this.unwrap(this.backend({ type: "note.label.delete", payload: { id: String(id) } }));
       this.changed(event);
+    }));
+    ipcMain.handle("notes:dragStart", guard((event) => {
+      const id = this.noteOf(event);
+      if (id) this.dragStart(id);
+    }));
+    ipcMain.handle("notes:dragEnd", guard((event) => {
+      const id = this.noteOf(event);
+      if (id) this.dragEnd(id);
     }));
     ipcMain.handle("notes:desktop", guard(() => this.desktop()));
     ipcMain.handle("notes:setHidden", guard((_event, hidden: boolean) => {
@@ -281,15 +290,37 @@ export class StickyNotes {
     }
   }
 
-  /** A double-click on a note's bar: roll it up, or back down. */
-  private async toggleRoll(id: string) {
+  /**
+   * The note is being dragged by its bar. The bar is an ordinary part of the page, so that a
+   * double-click on it reaches the page; the window follows the pointer from here instead.
+   */
+  private dragStart(id: string) {
     const win = this.windows.get(id);
-    if (!win || win.isDestroyed()) return;
-    const collapsed = !this.rolled.has(id);
-    this.roll(id, win, collapsed);
-    win.webContents.send("notes:changed", { id, collapsed });
-    await this.backend({ type: "note.update", payload: { id, collapsed } });
-    this.options.notifyMain({ id });
+    if (!win || win.isDestroyed() || this.drags.has(id)) return;
+    const from = win.getBounds();
+    const grab = screen.getCursorScreenPoint();
+    const started = Date.now();
+    this.drags.set(id, setInterval(() => {
+      // A drag whose end was never reported must not hold on to the note.
+      if (win.isDestroyed() || Date.now() - started > DRAG_LIMIT_MS) return this.dragEnd(id);
+      const at = screen.getCursorScreenPoint();
+      const x = from.x + at.x - grab.x;
+      const y = from.y + at.y - grab.y;
+      const now = win.getBounds();
+      // The size is set with the place: moved between screens of different scale, a window
+      // that is only given a place slowly changes size.
+      if (now.x !== x || now.y !== y) win.setBounds({ x, y, width: from.width, height: from.height });
+    }, 8));
+  }
+
+  private dragEnd(id: string) {
+    const timer = this.drags.get(id);
+    if (!timer) return;
+    clearInterval(timer);
+    this.drags.delete(id);
+    const win = this.windows.get(id);
+    // Saves the new place, as a move by the system would.
+    if (win && !win.isDestroyed()) win.emit("moved");
   }
 
   /** The place and full size of a note's window, whether it is rolled up or not. */
@@ -396,13 +427,6 @@ export class StickyNotes {
     this.windows.set(note.id, win);
     if (note.onTop) win.setAlwaysOnTop(true, "floating");
     if (note.collapsed) this.roll(note.id, win, true);
-    // The bar is the part the note is dragged by, so a double-click on it never reaches the
-    // page: Windows reports it to the window instead (WM_NCLBUTTONDBLCLK on the caption).
-    if (process.platform === "win32") {
-      win.hookWindowMessage(WM_NCLBUTTONDBLCLK, (wParam) => {
-        if (wParam.readUInt32LE(0) === HTCAPTION) void this.toggleRoll(note.id);
-      });
-    }
     this.options.desktopChanged(this.desktop());
     win.once("ready-to-show", () => {
       if (win.isDestroyed() || this.hidden || this.locked) return;
@@ -432,7 +456,9 @@ export class StickyNotes {
       this.lastSize = { width: Math.min(size.width, MAX_NEW_SIZE.width), height: Math.min(size.height, MAX_NEW_SIZE.height) };
       this.saveState();
     });
+    win.on("blur", () => this.dragEnd(note.id));
     win.on("closed", () => {
+      this.dragEnd(note.id);
       // Closed by the system (Alt+F4) rather than our own button: treat it the same way.
       if (this.windows.get(note.id) !== win) return;
       this.windows.delete(note.id);

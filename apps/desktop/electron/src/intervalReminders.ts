@@ -13,7 +13,7 @@ export type IntervalReminder = {
 };
 
 export type ReminderState = "counting" | "paused" | "snoozed" | "alert" | "off-hours" | "disabled" | "muted";
-export type ReminderStatus = { id: string; state: ReminderState; remainingMs: number; intervalMs: number };
+export type ReminderStatus = { id: string; state: ReminderState; remainingMs: number; intervalMs: number; /** Paused by hand, until resumed. */ held?: boolean };
 export type PresenceSnapshot = {
   /** Locked, asleep, or no input for the break threshold: counts as a break. */
   onBreak: boolean;
@@ -21,7 +21,7 @@ export type PresenceSnapshot = {
   muted: boolean;
 };
 
-type Tracked = { elapsedMs: number; snoozeUntil: number; alertOpen: boolean; targetMs: number };
+type Tracked = { elapsedMs: number; snoozeUntil: number; alertOpen: boolean; targetMs: number; held: boolean };
 
 export const BREAK_RESET_MS = 5 * 60_000;
 const MAX_TICK_DELTA_MS = 60_000;
@@ -51,6 +51,8 @@ export class IntervalReminderScheduler {
     for (const reminder of this.reminders) {
       const state = this.state(reminder.id);
       if (!reminder.enabled || state.alertOpen) continue;
+      // Paused by hand: the countdown keeps its place until it is resumed.
+      if (state.held) continue;
       if (!isWithinSchedule(reminder, new Date(now))) {
         state.elapsedMs = 0;
         state.snoozeUntil = 0;
@@ -90,6 +92,15 @@ export class IntervalReminderScheduler {
     state.snoozeUntil = now + minutes * 60_000;
   }
 
+  /** Pause one reminder where it is, or let it run again. */
+  hold(id: string, held: boolean, now = Date.now()) {
+    const state = this.state(id);
+    if (state.held === held) return;
+    // A snooze is a time on the clock: it is put off by as long as the pause lasts.
+    if (state.snoozeUntil) state.snoozeUntil += held ? -now : now;
+    state.held = held;
+  }
+
   /** Show a reminder right away, e.g. from the "Test" button. */
   test(id: string) {
     const reminder = this.reminders.find((item) => item.id === id);
@@ -103,6 +114,7 @@ export class IntervalReminderScheduler {
       const base = { id: reminder.id, intervalMs };
       if (!reminder.enabled) return { ...base, state: "disabled", remainingMs: intervalMs };
       if (state.alertOpen) return { ...base, state: "alert", remainingMs: 0 };
+      if (state.held) return { ...base, state: "paused", held: true, remainingMs: Math.max(0, state.snoozeUntil ? state.snoozeUntil : intervalMs - state.elapsedMs) };
       if (!isWithinSchedule(reminder, new Date(now))) return { ...base, state: "off-hours", remainingMs: intervalMs };
       if (presence.muted) return { ...base, state: "muted", remainingMs: Math.max(0, intervalMs - state.elapsedMs) };
       if (state.snoozeUntil) return { ...base, state: "snoozed", remainingMs: Math.max(0, state.snoozeUntil - now) };
@@ -131,7 +143,7 @@ export class IntervalReminderScheduler {
   private state(id: string) {
     let state = this.tracked.get(id);
     if (!state) {
-      state = { elapsedMs: 0, snoozeUntil: 0, alertOpen: false, targetMs: 0 };
+      state = { elapsedMs: 0, snoozeUntil: 0, alertOpen: false, targetMs: 0, held: false };
       this.tracked.set(id, state);
     }
     return state;

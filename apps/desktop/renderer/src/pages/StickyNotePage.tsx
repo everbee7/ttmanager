@@ -1,5 +1,5 @@
-import { ArrowUpRight, ChevronDown, ChevronRight, MoreHorizontal, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { NOTE_COLORS, type Note, type NoteColor, type NoteLabel } from "@shared/contracts";
 import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
@@ -25,6 +25,8 @@ export function StickyNotePage() {
   const pending = useRef<{ title?: string; content?: string } | null>(null);
   const timer = useRef<number | null>(null);
   const menuRef = useDismiss(menu, () => setMenu(false));
+  const [renaming, setRenaming] = useState(false);
+  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   // Whether the note is rolled up is read off the window itself, the same way the layout is,
   // so the arrow can never say one thing while the window shows another.
   const [rolled, setRolled] = useState(() => window.matchMedia(ROLLED).matches);
@@ -85,13 +87,6 @@ export function StickyNotePage() {
       // A change without a note id is to the labels themselves.
       if (!change.id) void loadLabels();
       if (change.id && change.id !== id) return;
-      // Rolled up or down by a double-click on the bar: only that changes, and at once.
-      if (typeof change.collapsed === "boolean") {
-        const collapsed = change.collapsed;
-        setNote((current) => (current ? { ...current, collapsed } : current));
-        if (collapsed) setMenu(false);
-        return;
-      }
       void load(pending.current === null && !document.hasFocus());
     });
     const save = () => void flush();
@@ -154,48 +149,100 @@ export function StickyNotePage() {
         roll();
       }
     };
+    const onRename = (event: KeyboardEvent) => {
+      if (event.key !== "F2") return;
+      event.preventDefault();
+      setRenaming(true);
+    };
+    window.addEventListener("keydown", onRename);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onRename);
+    };
   });
+
+  // The bar moves the note when dragged and rolls it when double-clicked. Buttons and the
+  // title box keep their own clicks.
+  const onBar = (event: { target: EventTarget }) => !(event.target as Element).closest("button, input");
+  function barDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !onBar(event)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    press.current = { x: event.screenX, y: event.screenY, dragging: false };
+  }
+  function barMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const held = press.current;
+    // A few pixels of slack, so the small slip of a double-click is not a drag.
+    if (!held || held.dragging || Math.abs(event.screenX - held.x) + Math.abs(event.screenY - held.y) < 4) return;
+    held.dragging = true;
+    void window.tt?.notes.dragStart();
+  }
+  function barUp() {
+    if (press.current?.dragging) void window.tt?.notes.dragEnd();
+    press.current = null;
+  }
 
   if (!note) return <div className="fixed inset-0" style={{ background: paper.paper }} />;
 
   const mine = labelsOf(note.labels, labels);
   const progress = checklistProgress(content);
   return (
-    <div className="note-paper group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper }}>
-      <div className="note-drag note-bar relative flex shrink-0 items-center gap-0.5 px-1" style={{ background: paper.edge }}>
+    <div className="note-paper group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper, "--note-edge": paper.edge } as CSSProperties}>
+      <div
+        className="note-bar relative flex shrink-0 select-none items-center gap-0.5 px-1.5"
+        style={{ background: paper.edge }}
+        onPointerDown={barDown}
+        onPointerMove={barMove}
+        onPointerUp={barUp}
+        onLostPointerCapture={barUp}
+        onDoubleClick={(event) => {
+          if (onBar(event)) roll();
+        }}
+      >
         <HeaderButton label={rolled ? "Roll down (Ctrl+M)" : "Roll up (Ctrl+M)"} onClick={roll}>{rolled ? <ChevronRight size={15} /> : <ChevronDown size={15} />}</HeaderButton>
-        {/* The box is as wide as its text, so the rest of the bar stays free to drag the note by. */}
-        <span className="note-no-drag inline-grid min-w-[40px] max-w-[62%] items-center">
-          <span className="invisible col-start-1 row-start-1 whitespace-pre px-1 text-[13px] font-semibold" aria-hidden="true">{title || head.title || "Title"}</span>
+        {/* The title is the same text in the same place whether the note is open or rolled up. */}
+        {renaming ? (
           <input
-            className="col-start-1 row-start-1 h-6 w-full min-w-0 rounded-[6px] bg-transparent px-1 text-[13px] font-semibold text-black/85 outline-none placeholder:font-medium placeholder:text-black/45 hover:bg-black/5 focus:bg-white/60"
+            className="h-6 min-w-0 flex-1 rounded-[6px] bg-white/70 px-1 text-[13px] font-semibold text-black/85 outline-none"
             value={title}
             maxLength={120}
             placeholder={head.title || "Title"}
             aria-label="Title"
             spellCheck={false}
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => onTitle(event.target.value)}
+            onBlur={() => setRenaming(false)}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
             }}
           />
-        </span>
-        <div className="h-full min-w-0 flex-1" />
+        ) : (
+          <span className="min-w-0 flex-1 truncate px-1 text-[13px] font-semibold leading-6 text-black/85" title={head.title || undefined}>{head.title || "Note"}</span>
+        )}
         {progress.total > 0 && <span className="shrink-0 px-1 text-[11px] font-semibold tabular-nums text-black/55" title="Checklist">{progress.done}/{progress.total}</span>}
         {note.onTop && <HeaderButton label="Stop keeping on top" active onClick={() => void patch({ onTop: false })}><Pin size={13} /></HeaderButton>}
-        {!rolled && (
-          <div className={`flex items-center gap-0.5 transition-opacity ${menu ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
-            <HeaderButton label="New note (Ctrl+N)" onClick={() => void another()}><Plus size={15} /></HeaderButton>
-            <span className="contents" data-menu-button><HeaderButton label="More" active={menu} onClick={() => setMenu((open) => !open)}><MoreHorizontal size={15} /></HeaderButton></span>
-          </div>
-        )}
+        <div className={`flex items-center gap-0.5 transition-opacity ${menu ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
+          <HeaderButton label="New note (Ctrl+N)" onClick={() => void another()}><Plus size={15} /></HeaderButton>
+          <span className="contents" data-menu-button>
+            <HeaderButton
+              label="More"
+              active={menu}
+              onClick={() => {
+                // A rolled-up note has no room for the menu: it opens first.
+                if (rolled) void patch({ collapsed: false });
+                setMenu((open) => !open);
+              }}
+            >
+              <MoreHorizontal size={15} />
+            </HeaderButton>
+          </span>
+        </div>
         <HeaderButton label="Close (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
         {progress.total > 0 && <span className="pointer-events-none absolute bottom-0 left-0 h-[2px] bg-black/35 transition-[width]" style={{ width: `${(progress.done / progress.total) * 100}%` }} aria-hidden="true" />}
       </div>
       {menu && !rolled && (
-        <div ref={menuRef} className="note-body absolute left-1 right-1 top-[36px] z-10 ml-auto flex max-h-[calc(100%-40px)] max-w-[236px] flex-col overflow-auto rounded-[10px] border border-black/15 bg-white shadow-lg" role="menu" aria-label="Note">
+        <div ref={menuRef} className="note-body absolute left-1 right-1 top-[42px] z-10 ml-auto flex max-h-[calc(100%-46px)] max-w-[236px] flex-col overflow-auto rounded-[10px] border border-black/15 bg-white shadow-lg" role="menu" aria-label="Note">
           <div className="flex items-center justify-between gap-1 px-2.5 py-2" role="group" aria-label="Color">
             {NOTE_COLORS.map((color: NoteColor) => (
               <button
@@ -213,6 +260,7 @@ export function StickyNotePage() {
             <LabelMenu labels={labels} chosen={note.labels} onToggle={toggleLabel} onChanged={() => void window.tt?.notes.labels().then(setLabels)} />
           </div>
           <div className="border-t border-black/10 p-1 text-[12px]">
+            <MenuRow onClick={() => { setMenu(false); setRenaming(true); }}><Pencil size={13} />Rename</MenuRow>
             <MenuRow onClick={() => void patch({ onTop: !note.onTop })}>{note.onTop ? <PinOff size={13} /> : <Pin size={13} />}{note.onTop ? "Stop keeping on top" : "Keep on top"}</MenuRow>
             <MenuRow onClick={() => void openInApp()}><ArrowUpRight size={13} />Open in Notes</MenuRow>
             <MenuRow onClick={() => void remove()}><Trash2 size={13} />Move to trash</MenuRow>
