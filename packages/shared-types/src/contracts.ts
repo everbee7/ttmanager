@@ -110,14 +110,14 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
 export type ColorFormat = (typeof COLOR_FORMATS)[number];
 
 export const WindowToolsSchema = z.object({
-  version: z.number().int().default(5),
+  version: z.number().int().default(6),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
@@ -140,7 +140,8 @@ export const WindowToolsSchema = z.object({
     recordAudio: z.string().default(""),
     recordPause: z.string().default(""),
     transcribe: z.string().default(""),
-    liveCaptions: z.string().default("")
+    liveCaptions: z.string().default(""),
+    lockApp: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -148,14 +149,15 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 5,
+  version: 6,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
     pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
     colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H", showApp: "Ctrl+Alt+M",
-    recordScreen: "Ctrl+Alt+R", recordAudio: "Ctrl+Alt+U", recordPause: "Ctrl+Alt+B", transcribe: "Ctrl+Alt+J", liveCaptions: "Ctrl+Alt+L"
+    recordScreen: "Ctrl+Alt+R", recordAudio: "Ctrl+Alt+U", recordPause: "Ctrl+Alt+B", transcribe: "Ctrl+Alt+J", liveCaptions: "Ctrl+Alt+L",
+    lockApp: "Ctrl+Alt+K"
   },
   colorFormat: "hex",
   hideFromCapture: true,

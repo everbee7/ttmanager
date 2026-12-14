@@ -160,7 +160,7 @@ const appLock = new AppLock({
   }
 });
 const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCaptions: () => transcriber.toggleLiveCaptions() };
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked() });
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked(), lock: () => appLock.lock().locked });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
 if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber } });
@@ -762,6 +762,8 @@ app.on("before-quit", (event) => {
   });
 });
 powerMonitor.on("lock-screen", () => {
+  // Windows was locked: whoever unlocks the computer still needs the app's PIN.
+  appLock.lock();
   screenLocked = true;
   activityTracker.onLock();
 });

@@ -29,6 +29,7 @@ type WindowHotkeys struct {
 	RecordPause  string `json:"recordPause"`
 	Transcribe   string `json:"transcribe"`
 	LiveCaptions string `json:"liveCaptions"`
+	LockApp      string `json:"lockApp"`
 }
 
 // WindowTools configures the global shortcuts for window and screen tools.
@@ -47,7 +48,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 5
+const windowToolsVersion = 6
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -79,6 +80,7 @@ func defaultWindowTools() WindowTools {
 			RecordPause:  "Ctrl+Alt+B",
 			Transcribe:   "Ctrl+Alt+J",
 			LiveCaptions: "Ctrl+Alt+L",
+			LockApp:      "Ctrl+Alt+K",
 		},
 		ColorFormat:      "hex",
 		HideFromCapture:  true,
@@ -102,7 +104,7 @@ func parseWindowTools(raw string) WindowTools {
 }
 
 func (h *WindowHotkeys) all() []*string {
-	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions}
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions, &h.LockApp}
 }
 
 // upgradeWindowTools gives tools added after the settings were saved their
@@ -142,12 +144,16 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 		// Bring the app to the front.
 		fill(&tools.Hotkeys.ShowApp, defaults.Hotkeys.ShowApp)
 	}
-	// Version 5: recording and transcription.
-	fill(&tools.Hotkeys.RecordScreen, defaults.Hotkeys.RecordScreen)
-	fill(&tools.Hotkeys.RecordAudio, defaults.Hotkeys.RecordAudio)
-	fill(&tools.Hotkeys.RecordPause, defaults.Hotkeys.RecordPause)
-	fill(&tools.Hotkeys.Transcribe, defaults.Hotkeys.Transcribe)
-	fill(&tools.Hotkeys.LiveCaptions, defaults.Hotkeys.LiveCaptions)
+	if tools.Version < 5 {
+		// Recording and transcription.
+		fill(&tools.Hotkeys.RecordScreen, defaults.Hotkeys.RecordScreen)
+		fill(&tools.Hotkeys.RecordAudio, defaults.Hotkeys.RecordAudio)
+		fill(&tools.Hotkeys.RecordPause, defaults.Hotkeys.RecordPause)
+		fill(&tools.Hotkeys.Transcribe, defaults.Hotkeys.Transcribe)
+		fill(&tools.Hotkeys.LiveCaptions, defaults.Hotkeys.LiveCaptions)
+	}
+	// Version 6: lock the app.
+	fill(&tools.Hotkeys.LockApp, defaults.Hotkeys.LockApp)
 	tools.Version = windowToolsVersion
 	return tools
 }
