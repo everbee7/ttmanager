@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DEFAULT_WINDOW_TOOLS, NOTE_COLORS, type DesktopNotes, type Note, type NoteLabel, type NotePatch } from "@shared/contracts";
 import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
+import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
 import { RichTextEditor, RichTextView } from "@/components/RichTextEditor";
 import { DesktopOnlyNotice, PageHeader } from "@/components/ui";
 import { getSnapshot } from "@/lib/api";
@@ -13,6 +14,7 @@ import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
 
 const SAVE_DELAY_MS = 400;
 const UNDO_MS = 7000;
+const LIST = { width: 320, min: 240, max: 640 };
 
 export function NotesPage() {
   const qc = useQueryClient();
@@ -27,6 +29,7 @@ export function NotesPage() {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const [listWidth, setListWidth] = useStoredWidth("tt.notesListWidth", LIST.width, LIST.min, LIST.max);
   const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [labelMenu, setLabelMenu] = useState<"note" | "list" | null>(null);
@@ -245,7 +248,8 @@ export function NotesPage() {
         </button>
       </PageHeader>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[320px_minmax(0,1fr)] gap-4">
+      <div className="relative grid min-h-0 flex-1 gap-4" style={{ gridTemplateColumns: `min(${listWidth}px, 60%) minmax(0, 1fr)` }}>
+        <ResizeHandle label="Notes list width" width={listWidth} min={LIST.min} max={LIST.max} reset={LIST.width} onChange={setListWidth} className="absolute bottom-3 top-3" style={{ left: `calc(min(${listWidth}px, 60%) + 3.5px)` }} />
         <section className="flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
           <div className="relative border-b border-line p-2">
             <Search size={14} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />

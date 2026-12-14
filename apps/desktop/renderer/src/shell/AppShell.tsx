@@ -11,6 +11,9 @@ import { Toaster } from "@/components/Toaster";
 import { useTimer } from "@/lib/useTimer";
 import { formatClock } from "@/components/ui";
 import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
+import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
+
+const SIDEBAR = { width: 232, min: 190, max: 380 };
 
 const nav = [
   { to: "/", label: "Today", icon: LayoutDashboard },
@@ -34,6 +37,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
+  const [sidebarWidth, setSidebarWidth] = useStoredWidth("tt.sidebarWidth", SIDEBAR.width, SIDEBAR.min, SIDEBAR.max);
+  const [sidebarDragging, setSidebarDragging] = useState(false);
   const setCollapsed = useUiStore((state) => state.setSidebarCollapsed);
   const commandPaletteOpen = useUiStore((state) => state.commandPaletteOpen);
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
@@ -81,7 +86,8 @@ export function AppShell() {
   if (lock.locked) return <LockScreen state={lock} />;
   return (
     <div className="flex h-full overflow-hidden bg-surface text-ink">
-      <motion.aside animate={{ width: collapsed ? 72 : 232 }} transition={{ duration: 0.16 }} className="border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
+      <motion.aside animate={{ width: collapsed ? 72 : sidebarWidth }} transition={{ duration: sidebarDragging ? 0 : 0.16 }} className="relative shrink-0 border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
+        {!collapsed && <ResizeHandle label="Sidebar width" width={sidebarWidth} min={SIDEBAR.min} max={SIDEBAR.max} reset={SIDEBAR.width} onChange={setSidebarWidth} onDragging={setSidebarDragging} className="absolute -right-[5px] bottom-0 top-0" />}
         <div className={`mb-5 flex items-center ${collapsed ? "justify-center" : "justify-between"}`}>
           {!collapsed && (
             <div className="flex min-w-0 items-center gap-2">
