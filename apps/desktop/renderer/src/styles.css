@@ -131,6 +131,13 @@ button {
 .rec-dot { animation: rec-pulse 1.4s ease-in-out infinite; }
 .rec-meter i { display: block; width: 3px; border-radius: 2px; background: hsl(var(--accent)); height: calc(3px + var(--level, 0) * var(--weight, 1) * 16px); transition: height 0.1s ease-out; }
 
+/* A rolled-up note is laid out by the height its window really has, not by what was asked
+   for, so the bar and the text can never be out of step with the window. */
+.note-bar { height: 34px; }
+@media (max-height: 60px) {
+  .note-bar { height: 100%; }
+  .note-body { display: none !important; }
+}
 .note-drag { -webkit-app-region: drag; }
 .note-drag button, .note-no-drag { -webkit-app-region: no-drag; }
 .rich-text-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: hsl(var(--muted)); float: left; height: 0; pointer-events: none; }
