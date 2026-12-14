@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Pin, Plus, RotateCcw, Search, StickyNote, Trash2, Undo2, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, ListChecks, Pin, Plus, RotateCcw, Search, StickyNote, Tag, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DEFAULT_WINDOW_TOOLS, NOTE_COLORS, type Note, type NotePatch } from "@shared/contracts";
+import { DEFAULT_WINDOW_TOOLS, NOTE_COLORS, type DesktopNotes, type Note, type NoteLabel, type NotePatch } from "@shared/contracts";
+import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
 import { RichTextEditor, RichTextView } from "@/components/RichTextEditor";
 import { DesktopOnlyNotice, PageHeader } from "@/components/ui";
 import { getSnapshot } from "@/lib/api";
 import { hotkeyParts } from "@/lib/hotkeys";
-import { editedLabel, noteMatches, paperOf, sortNotes, splitNote, trashDaysLeft } from "@/lib/notes";
+import { checklistProgress, editedLabel, labelsOf, noteHead, noteMatches, paperOf, sortNotes, tintOf, trashDaysLeft } from "@/lib/notes";
 import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
 
 const SAVE_DELAY_MS = 400;
@@ -27,7 +28,11 @@ export function NotesPage() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  const pending = useRef<{ id: string; content: string } | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [labelMenu, setLabelMenu] = useState<"note" | "list" | null>(null);
+  const [desktop, setDesktop] = useState<DesktopNotes>({ count: 0, hidden: false });
+  const menuRef = useDismiss(labelMenu !== null, () => setLabelMenu(null));
+  const pending = useRef<{ id: string; change: { title?: string; content?: string } } | null>(null);
   const timer = useRef<number | null>(null);
   const creating = useRef(false);
 
@@ -35,16 +40,21 @@ export function NotesPage() {
   const newHotkey = hotkeyParts((snapshot?.settings.windowTools ?? DEFAULT_WINDOW_TOOLS).hotkeys.newNote).join("+");
   const { data: notes = [], isLoading } = useQuery({ queryKey: ["notes", trash], queryFn: () => bridge!.list(trash), enabled: Boolean(bridge) });
 
+  const { data: labels = [] } = useQuery<NoteLabel[]>({ queryKey: ["noteLabels"], queryFn: () => bridge!.labels(), enabled: Boolean(bridge) });
+  // A label that was deleted stops filtering the list.
+  const activeFilter = filter && labels.some((label) => label.id === filter) ? filter : null;
+
   const rows = useMemo(() => {
     const withText = notes.map((note) => ({ note, plain: contentToPlain(note.content) }));
-    const found = query.trim() ? withText.filter((row) => noteMatches(row.plain, query)) : withText;
+    const labelled = activeFilter && !trash ? withText.filter((row) => row.note.labels.includes(activeFilter)) : withText;
+    const found = query.trim() ? labelled.filter((row) => noteMatches(`${row.note.title}\n${row.plain}`, query)) : labelled;
     if (trash) return found;
     const order = sortNotes(found.map((row) => row.note)).map((note) => note.id);
     return [...found].sort((a, b) => order.indexOf(a.note.id) - order.indexOf(b.note.id));
-  }, [notes, query, trash]);
+  }, [notes, query, trash, activeFilter]);
   const selected = notes.find((note) => note.id === selectedId) ?? null;
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["notes"] });
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["notes"] }), qc.invalidateQueries({ queryKey: ["noteLabels"] })]);
   const select = (id: string) => setParams(id ? { id } : {}, { replace: true });
 
   async function act<T>(work: () => Promise<T>) {
@@ -65,7 +75,7 @@ export function NotesPage() {
     const save = pending.current;
     if (!save || !bridge) return;
     pending.current = null;
-    await bridge.update(save.id, { content: save.content }).catch(() => { pending.current ??= save; });
+    await bridge.update(save.id, save.change).catch(() => { pending.current ??= save; });
   }
 
   /** Saves what was typed and throws away a note that was left blank. */
@@ -89,7 +99,8 @@ export function NotesPage() {
       await leave(selectedId);
       if (trash) setTrash(false);
       setQuery("");
-      const note = await act(() => bridge.create({ content: "" }));
+      // Made while looking at one label, the new note gets that label.
+      const note = await act(() => bridge.create({ content: "", labels: activeFilter ? [activeFilter] : [] }));
       if (note) {
         setFocusEditor(true);
         select(note.id);
@@ -99,14 +110,22 @@ export function NotesPage() {
     }
   }
 
-  function onType(html: string) {
+  function typed(change: { title?: string; content?: string }) {
     if (!selected) return;
-    const content = normalizeEditorHtml(html) ?? "";
-    pending.current = { id: selected.id, content };
+    pending.current = { id: selected.id, change: { ...(pending.current?.id === selected.id ? pending.current.change : {}), ...change } };
     // The list shows the new title straight away; the save follows.
-    qc.setQueryData<Note[]>(["notes", false], (list) => list?.map((note) => (note.id === selected.id ? { ...note, content, updatedAtUtc: new Date().toISOString() } : note)));
+    qc.setQueryData<Note[]>(["notes", false], (list) => list?.map((note) => (note.id === selected.id ? { ...note, ...change, updatedAtUtc: new Date().toISOString() } : note)));
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+  }
+
+  function onType(html: string) {
+    typed({ content: normalizeEditorHtml(html) ?? "" });
+  }
+
+  function toggleLabel(id: string) {
+    if (!selected) return;
+    void patch({ labels: selected.labels.includes(id) ? selected.labels.filter((one) => one !== id) : [...selected.labels, id] });
   }
 
   async function patch(change: NotePatch) {
@@ -118,7 +137,7 @@ export function NotesPage() {
   async function remove(note: Note) {
     if (!bridge) return;
     await flush();
-    const blank = !contentToPlain(note.content);
+    const blank = !contentToPlain(note.content) && !note.title.trim();
     const next = rows[rows.findIndex((row) => row.note.id === note.id) + 1]?.note.id ?? rows.find((row) => row.note.id !== note.id)?.note.id ?? "";
     await act(() => (blank ? bridge.purge(note.id) : bridge.remove(note.id)));
     if (note.id === selectedId) select(next);
@@ -150,6 +169,13 @@ export function NotesPage() {
       });
     });
   }, [bridge, selectedId]);
+
+  // The notes on the desktop: how many, and whether they are put away.
+  useEffect(() => {
+    if (!bridge) return;
+    void bridge.desktop().then(setDesktop).catch(() => undefined);
+    return bridge.onDesktop(setDesktop);
+  }, [bridge]);
 
   useEffect(() => {
     const save = () => void flush();
@@ -209,6 +235,11 @@ export function NotesPage() {
           <TabButton active={!trash} onClick={() => { void leave(selectedId); setTrash(false); select(""); }}>Notes</TabButton>
           <TabButton active={trash} onClick={() => { void leave(selectedId); setTrash(true); setConfirmEmpty(false); select(""); }}>Trash</TabButton>
         </div>
+        {desktop.count > 0 && (
+          <button className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] border border-line px-3 py-1.5 text-[13px] text-ink hover:bg-surface" onClick={() => void bridge.setHidden(!desktop.hidden).then(setDesktop).catch(() => undefined)} aria-pressed={desktop.hidden}>
+            {desktop.hidden ? <Eye size={15} /> : <EyeOff size={15} />} {desktop.hidden ? "Show" : "Hide"} desktop notes <span className="rounded-full bg-ink/10 px-1.5 text-[11px] tabular-nums text-muted">{desktop.count}</span>
+          </button>
+        )}
         <button className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] bg-accent px-3 py-1.5 text-[13px] font-semibold text-surface hover:brightness-110" onClick={() => void create()} title={newHotkey ? `New sticky note from anywhere: ${newHotkey}` : undefined}>
           <Plus size={15} /> New note
         </button>
@@ -232,9 +263,27 @@ export function NotesPage() {
             />
             {query && <button className="focus-ring absolute right-3.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[6px] text-muted hover:text-ink" onClick={() => setQuery("")} aria-label="Clear search"><X size={13} /></button>}
           </div>
+          {!trash && (
+            <div className="relative flex items-center gap-1 border-b border-line px-2 py-1.5">
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1" role="group" aria-label="Label">
+                <FilterChip active={!activeFilter} onClick={() => setFilter(null)}>All</FilterChip>
+                {labels.map((label) => (
+                  <FilterChip key={label.id} active={activeFilter === label.id} dot={tintOf(label.color).dot} onClick={() => setFilter(activeFilter === label.id ? null : label.id)}>{label.name}</FilterChip>
+                ))}
+              </div>
+              <span data-menu-button className="self-start"><BarButton label="Labels" active={labelMenu === "list"} onClick={() => setLabelMenu(labelMenu === "list" ? null : "list")}><Tag size={13} /></BarButton></span>
+              {labelMenu === "list" && (
+                <div ref={menuRef} className="absolute right-2 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line bg-panel shadow-panel">
+                  <LabelMenu labels={labels} chosen={activeFilter ? [activeFilter] : []} onToggle={(id) => setFilter(activeFilter === id ? null : id)} onChanged={() => void refresh()} />
+                </div>
+              )}
+            </div>
+          )}
           <div className="scroll-smooth-ui min-h-0 flex-1 overflow-auto p-2">
             {rows.map(({ note, plain }) => {
-              const { title, preview } = splitNote(plain);
+              const { title, preview } = noteHead(note.title, plain);
+              const progress = checklistProgress(note.content);
+              const mine = labelsOf(note.labels, labels);
               const active = note.id === selectedId;
               return (
                 <button
@@ -250,15 +299,17 @@ export function NotesPage() {
                     {note.sticky && <StickyNote size={12} className="shrink-0 text-muted" aria-label="On desktop" />}
                   </span>
                   {preview && <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted">{preview}</span>}
-                  <span className="mt-1 block text-[11px] text-muted/80">
+                  {mine.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{mine.map((label) => <LabelChip key={label.id} label={label} small />)}</span>}
+                  <span className="mt-1 flex items-center gap-2 text-[11px] text-muted/80">
                     {trash ? `${trashDaysLeft(note.deletedAtUtc)} days left` : editedLabel(note.updatedAtUtc)}
+                    {progress.total > 0 && <span className={`inline-flex items-center gap-1 tabular-nums ${progress.done === progress.total ? "text-accent" : ""}`}><ListChecks size={12} />{progress.done}/{progress.total}</span>}
                   </span>
                 </button>
               );
             })}
             {!rows.length && !isLoading && (
               <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-3 text-[13px] text-muted">
-                {query ? "No matches" : trash ? "Trash is empty" : "No notes yet"}
+                {query ? "No matches" : trash ? "Trash is empty" : activeFilter ? "No notes with this label" : "No notes yet"}
                 {!query && !trash && <button className="focus-ring rounded-[10px] border border-line px-3 py-1.5 text-ink hover:bg-surface" onClick={() => void create()}>New note</button>}
               </div>
             )}
@@ -302,10 +353,32 @@ export function NotesPage() {
                 <span className="ml-3 min-w-0 flex-1 truncate text-[12px] text-muted">Edited {editedLabel(selected.updatedAtUtc).toLowerCase()}</span>
                 <BarButton label={selected.pinned ? "Unpin" : "Pin to top of list"} active={selected.pinned} onClick={() => void patch({ pinned: !selected.pinned })}><Pin size={14} /></BarButton>
                 <BarButton label={selected.sticky ? "Take off desktop" : "Stick on desktop"} active={selected.sticky} onClick={() => void patch({ sticky: !selected.sticky })}><StickyNote size={14} /><span className="text-[12px]">{selected.sticky ? "On desktop" : "Stick"}</span></BarButton>
-                <BarButton label="Copy text" onClick={() => void navigator.clipboard.writeText(pending.current?.id === selected.id ? contentToPlain(pending.current.content) : contentToPlain(selected.content)).then(() => setCopied(true))}>{copied ? <Check size={14} /> : <Copy size={14} />}</BarButton>
+                <BarButton label="Copy text" onClick={() => void navigator.clipboard.writeText(contentToPlain(selected.content)).then(() => setCopied(true))}>{copied ? <Check size={14} /> : <Copy size={14} />}</BarButton>
                 <BarButton label="Move to trash" onClick={() => void remove(selected)}><Trash2 size={14} /></BarButton>
               </div>
               <div className="h-1 shrink-0" style={{ background: paper.edge }} aria-hidden="true" />
+              <input
+                key={`${selected.id}:${revision}`}
+                className="shrink-0 bg-transparent px-5 pb-1 pt-4 text-[19px] font-bold text-ink outline-none placeholder:font-semibold placeholder:text-muted/60"
+                defaultValue={selected.title}
+                maxLength={120}
+                placeholder={noteHead("", contentToPlain(selected.content)).title || "Title"}
+                aria-label="Title"
+                onChange={(event) => typed({ title: event.target.value })}
+              />
+              <div className="relative flex shrink-0 flex-wrap items-center gap-1 px-5 pb-1">
+                {labelsOf(selected.labels, labels).map((label) => <LabelChip key={label.id} label={label} onRemove={() => toggleLabel(label.id)} />)}
+                <span data-menu-button>
+                  <button type="button" className={`focus-ring inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2 text-[11px] leading-[20px] hover:border-accent hover:text-accent ${labelMenu === "note" ? "border-accent text-accent" : "text-muted"}`} onClick={() => setLabelMenu(labelMenu === "note" ? null : "note")} aria-expanded={labelMenu === "note"}>
+                    <Tag size={11} /> Label
+                  </button>
+                </span>
+                {labelMenu === "note" && (
+                  <div ref={menuRef} className="absolute left-5 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line bg-panel shadow-panel">
+                    <LabelMenu labels={labels} chosen={selected.labels} onToggle={toggleLabel} onChanged={() => void refresh()} />
+                  </div>
+                )}
+              </div>
               <div className="min-h-0 flex-1">
                 <RichTextEditor key={selected.id} value={selected.content} onChange={onType} resetKey={`${selected.id}:${revision}`} label="Note" placeholder="Write a note..." layout="fill" autoFocus={focusEditor} />
               </div>
@@ -331,6 +404,15 @@ export function NotesPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+function FilterChip({ active, dot, onClick, children }: { active: boolean; dot?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={`focus-ring inline-flex max-w-[140px] items-center gap-1 rounded-full border px-2 text-[11px] leading-[20px] transition ${active ? "border-accent bg-accent/15 font-semibold text-ink" : "border-line text-muted hover:text-ink"}`} aria-pressed={active} onClick={onClick}>
+      {dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} aria-hidden="true" />}
+      <span className="truncate">{children}</span>
+    </button>
   );
 }
 
