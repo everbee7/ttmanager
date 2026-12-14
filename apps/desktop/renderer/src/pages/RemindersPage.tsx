@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Play, Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
+import { BellOff, BellRing, EyeOff, Moon, Pause, Play, Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IntervalReminder, ReminderRuntimeStatus } from "@shared/contracts";
 import { getSnapshot, hasDesktopRuntime, updateSettings } from "@/lib/api";
 import { DesktopOnlyNotice, PageHeader, Switch, formatClock } from "@/components/ui";
 import { TimeField } from "@/components/DateTimeFields";
+import { ringFraction, shortLeft } from "@/lib/reminderRing";
 
 const DAYS = [
   { short: "S", name: "Sunday" },
@@ -122,7 +123,7 @@ function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { remind
           aria-label="Title"
           aria-invalid={titleInvalid}
         />
-        <StatusPill status={reminder.enabled ? status : undefined} />
+        <StatusRing status={reminder.enabled ? status : undefined} />
         <div className="flex items-center">
           <IconButton label="Show now" disabled={!canRun} onClick={() => void window.tt?.reminders.test(reminder.id)}><Play size={14} /></IconButton>
           <IconButton label="Restart countdown" disabled={!canRun} onClick={() => void window.tt?.reminders.restart(reminder.id)}><RotateCcw size={14} /></IconButton>
@@ -224,8 +225,11 @@ function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { remind
   );
 }
 
-function StatusPill({ status }: { status?: ReminderRuntimeStatus }) {
-  if (!status) return null;
+const RING = { size: 40, stroke: 4 };
+
+/** Where a reminder is right now: a ring that fills as its wait goes by, with the time left beside it. */
+function StatusRing({ status }: { status?: ReminderRuntimeStatus }) {
+  if (!status || status.state === "disabled") return null;
   const text = {
     counting: formatClock(status.remainingMs),
     snoozed: `Snoozed ${formatClock(status.remainingMs)}`,
@@ -235,9 +239,43 @@ function StatusPill({ status }: { status?: ReminderRuntimeStatus }) {
     muted: "Muted",
     disabled: ""
   }[status.state];
-  if (!text) return null;
   const live = status.state === "counting" || status.state === "alert";
-  return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] tabular-nums ${live ? "bg-accent/15 text-accent" : "bg-surface text-muted"}`}>{text}</span>;
+  const radius = (RING.size - RING.stroke) / 2;
+  const around = 2 * Math.PI * radius;
+  const fraction = ringFraction(status);
+  const inside = {
+    counting: <span className="text-[11px] font-semibold tabular-nums">{shortLeft(status.remainingMs)}</span>,
+    snoozed: <span className="text-[11px] font-semibold tabular-nums">{shortLeft(status.remainingMs)}</span>,
+    paused: <Pause size={13} />,
+    alert: <BellRing size={14} />,
+    "off-hours": <Moon size={13} />,
+    muted: <BellOff size={13} />,
+    disabled: null
+  }[status.state];
+  return (
+    <span className={`flex shrink-0 items-center gap-2 ${live ? "text-accent" : "text-muted"}`} role="status" aria-label={text}>
+      <span className="relative inline-flex items-center justify-center" style={{ width: RING.size, height: RING.size }}>
+        <svg width={RING.size} height={RING.size} className={`-rotate-90 ${status.state === "alert" ? "rec-dot" : ""}`} aria-hidden="true">
+          <circle cx={RING.size / 2} cy={RING.size / 2} r={radius} fill="none" strokeWidth={RING.stroke} className="stroke-line" strokeDasharray={status.state === "snoozed" ? "2 4" : undefined} />
+          <circle
+            cx={RING.size / 2}
+            cy={RING.size / 2}
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={RING.stroke}
+            strokeLinecap="round"
+            strokeDasharray={around}
+            strokeDashoffset={around * (1 - fraction)}
+            opacity={fraction > 0 ? 1 : 0}
+            style={{ transition: "stroke-dashoffset 1s linear" }}
+          />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center">{inside}</span>
+      </span>
+      <span className="min-w-[44px] text-[12px] tabular-nums">{text}</span>
+    </span>
+  );
 }
 
 function IconButton({ label, danger, disabled, onClick, children }: { label: string; danger?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
