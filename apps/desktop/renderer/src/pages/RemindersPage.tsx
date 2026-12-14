@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellOff, BellRing, EyeOff, Moon, Pause, Play, Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
+import { Bell, BellOff, BellRing, EyeOff, Moon, Pause, Play, Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IntervalReminder, ReminderRuntimeStatus } from "@shared/contracts";
 import { getSnapshot, hasDesktopRuntime, updateSettings } from "@/lib/api";
@@ -28,6 +28,8 @@ export function RemindersPage() {
   const saved = settings?.intervalReminders;
   const [draft, setDraft] = useState<IntervalReminder[]>([]);
   const [statuses, setStatuses] = useState<ReminderRuntimeStatus[]>([]);
+  /** Asked for after a button press, so the button shows its new state without waiting for the next second. */
+  const refreshStatuses = () => void window.tt?.reminders.status().then(setStatuses).catch(() => undefined);
   const desktop = hasDesktopRuntime();
   const save = useMutation({ mutationFn: updateSettings, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const savedJson = useMemo(() => JSON.stringify(saved ?? []), [saved]);
@@ -93,6 +95,7 @@ export function RemindersPage() {
             canRun={desktop && savedIds.has(reminder.id)}
             onChange={(patch) => update(reminder.id, patch)}
             onDelete={() => setDraft((current) => current.filter((item) => item.id !== reminder.id))}
+            onRefresh={refreshStatuses}
           />
         ))}
         {!draft.length && saved && (
@@ -105,7 +108,8 @@ export function RemindersPage() {
   );
 }
 
-function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { reminder: IntervalReminder; status?: ReminderRuntimeStatus; canRun: boolean; onChange: (patch: Partial<IntervalReminder>) => void; onDelete: () => void }) {
+function ReminderCard({ reminder, status, canRun, onChange, onDelete, onRefresh }: { reminder: IntervalReminder; status?: ReminderRuntimeStatus; canRun: boolean; onChange: (patch: Partial<IntervalReminder>) => void; onDelete: () => void; onRefresh: () => void }) {
+  const held = Boolean(status?.held);
   const titleInvalid = !reminder.title.trim();
   const intervalInvalid = reminder.intervalMinutes < 1 || reminder.intervalMinutes > 1440;
   const random = isRandom(reminder);
@@ -125,8 +129,9 @@ function ReminderCard({ reminder, status, canRun, onChange, onDelete }: { remind
         />
         <StatusRing status={reminder.enabled ? status : undefined} />
         <div className="flex items-center">
-          <IconButton label="Show now" disabled={!canRun} onClick={() => void window.tt?.reminders.test(reminder.id)}><Play size={14} /></IconButton>
-          <IconButton label="Restart countdown" disabled={!canRun} onClick={() => void window.tt?.reminders.restart(reminder.id)}><RotateCcw size={14} /></IconButton>
+          <IconButton label={held ? "Resume" : "Pause"} disabled={!canRun || !reminder.enabled} onClick={() => void window.tt?.reminders.hold(reminder.id, !held).then(onRefresh)}>{held ? <Play size={14} /> : <Pause size={14} />}</IconButton>
+          <IconButton label="Show now" disabled={!canRun} onClick={() => void window.tt?.reminders.test(reminder.id)}><Bell size={14} /></IconButton>
+          <IconButton label="Restart countdown" disabled={!canRun} onClick={() => void window.tt?.reminders.restart(reminder.id).then(onRefresh)}><RotateCcw size={14} /></IconButton>
           <IconButton label="Delete" danger onClick={onDelete}><Trash2 size={14} /></IconButton>
         </div>
       </div>

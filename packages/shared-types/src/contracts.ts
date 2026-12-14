@@ -422,7 +422,7 @@ export type DataTransferResult =
 export type ActivitySession = z.infer<typeof ActivitySessionSchema>;
 
 export type ReminderRuntimeState = "counting" | "paused" | "snoozed" | "alert" | "off-hours" | "disabled" | "muted";
-export type ReminderRuntimeStatus = { id: string; state: ReminderRuntimeState; remainingMs: number; intervalMs: number };
+export type ReminderRuntimeStatus = { id: string; state: ReminderRuntimeState; remainingMs: number; intervalMs: number; /** Paused by hand, until resumed. */ held?: boolean };
 export type WorklogStatus = { enabled: boolean; state: "active" | "idle" | "locked" | "off"; idleSeconds: number; sessionStartUtc: string | null; lastInputUtc: string | null };
 export type TimerState = { status: "idle" | "running" | "paused" | "finished"; label: string; durationMs: number; remainingMs: number; endsAtMs: number | null; updatedAtMs: number };
 export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;

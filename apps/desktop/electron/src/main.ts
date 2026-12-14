@@ -716,7 +716,13 @@ ipcMain.handle("reminders:test", (_event, id: string) => {
   if (typeof id === "string") intervalReminders.test(id);
 });
 ipcMain.handle("reminders:restart", (_event, id: string) => {
-  if (typeof id === "string") intervalReminders.acknowledge(id);
+  if (typeof id !== "string") return;
+  // Starting over also sets a paused reminder going again.
+  intervalReminders.hold(id, false);
+  intervalReminders.acknowledge(id);
+});
+ipcMain.handle("reminders:hold", (_event, id: string, held: boolean) => {
+  if (typeof id === "string") intervalReminders.hold(id, Boolean(held));
 });
 ipcMain.handle("worklog:status", () => activityTracker.status());
 ipcMain.handle("windowTools:state", () => ({ hotkeys: windowTools.hotkeyStates() }));
