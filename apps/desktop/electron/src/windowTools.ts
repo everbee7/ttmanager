@@ -15,7 +15,7 @@ type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: num
 export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean };
 /** Transcription and Windows live captions. Each call resolves with a short message to show, or nothing. */
 export type SpeechTools = { toggleTranscription: () => Promise<string | void>; toggleLiveCaptions: () => Promise<string | void> };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
@@ -159,6 +159,7 @@ export class WindowTools {
     // Any hotkey while the screen is frozen for a pick just cancels the pick.
     if (this.tools.overlay.isActive()) return this.tools.overlay.cancel();
     if (this.busy) return;
+    if (this.tools.locked() && (action === "newNote" || action === "toggleNotes" || action === "clipHistory")) return this.osd.show("error", "TT Manager is locked");
     this.busy = true;
     try {
       await this.perform(action);

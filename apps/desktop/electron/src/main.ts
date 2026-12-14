@@ -19,6 +19,7 @@ import { DisplayMedia } from "./displayMedia";
 import { Recorder } from "./recorder";
 import { Transcriber } from "./transcriber";
 import { VideoEditor } from "./videoEditor";
+import { AppLock } from "./appLock";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -144,8 +145,17 @@ const transcriber: Transcriber = new Transcriber({
   modelsDir: () => path.join(app.getAppPath(), "resources", "models"),
   log: (message) => logMessage(message)
 });
+const appLock = new AppLock({
+  dataDir: () => app.getPath("userData"),
+  isMain: isMainWindow,
+  changed: (state) => {
+    sendToMain("lock:state", state);
+    stickyNotes.setLocked(state.locked);
+    createTrayMenu();
+  }
+});
 const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCaptions: () => transcriber.toggleLiveCaptions() };
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech });
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked() });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
 if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber } });
@@ -303,6 +313,7 @@ function createTrayMenu() {
           { label: "Record audio", click: () => void recorder.start("audio").catch(() => undefined) }
         ]),
     { label: trayListening ? "Stop transcribing" : "Transcribe", click: () => void transcriber.toggle() },
+    ...(appLock.state().hasPin && !appLock.isLocked() ? [{ label: "Lock", click: () => void appLock.lock() }] : []),
     { label: notificationsPaused ? "Unmute alerts" : "Mute alerts", click: () => { notificationsPaused = !notificationsPaused; notificationsPausedUntil = 0; createTrayMenu(); updateStateIcons(); } },
     { type: "separator" },
     { label: "Quit", click: () => void quitApp() }
@@ -578,6 +589,7 @@ async function loadInitialSettings() {
   for (let attempt = 0; attempt < 60 && !allowQuit; attempt++) {
     if (await refreshSettings()) {
       presenceTick();
+      stickyNotes.setLocked(appLock.isLocked());
       void stickyNotes.restore();
       return;
     }
