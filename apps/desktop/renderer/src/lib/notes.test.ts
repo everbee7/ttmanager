@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editedLabel, noteMatches, paperOf, sortNotes, splitNote, trashDaysLeft } from "./notes";
+import { editedLabel, noteMatches, paperOf, sortNotes, splitNote, trashDaysLeft, checklistProgress, labelsOf, noteHead, tintOf } from "./notes";
 
 describe("notes", () => {
   it("uses the first line as the title", () => {
@@ -37,6 +37,23 @@ describe("notes", () => {
     expect(trashDaysLeft("2026-03-10T08:00:00Z", now)).toBe(30);
     expect(trashDaysLeft("2026-02-20T12:00:00Z", now)).toBe(12);
     expect(trashDaysLeft("2025-01-01T00:00:00Z", now)).toBe(0);
+  });
+
+  it("uses a typed title before the first line", () => {
+    expect(noteHead("", "Buy milk\nand eggs")).toEqual({ title: "Buy milk", preview: "and eggs" });
+    expect(noteHead("  Shopping ", "Buy milk\nand eggs")).toEqual({ title: "Shopping", preview: "Buy milk and eggs" });
+  });
+
+  it("counts the ticked lines of a checklist", () => {
+    const item = (checked: boolean) => `<li data-type="taskItem" data-checked="${checked}"><p>x</p></li>`;
+    expect(checklistProgress("<p>No list</p>")).toEqual({ done: 0, total: 0 });
+    expect(checklistProgress(`<ul data-type="taskList">${item(true)}${item(false)}${item(true)}</ul>`)).toEqual({ done: 2, total: 3 });
+  });
+
+  it("keeps a note's labels in list order and drops ones that are gone", () => {
+    const all = [{ id: "a", name: "To do", color: "blue" as const }, { id: "b", name: "Done", color: "green" as const }];
+    expect(labelsOf(["b", "zz", "a"], all).map((label) => label.name)).toEqual(["To do", "Done"]);
+    expect(tintOf("nope")).toBe(tintOf("gray"));
   });
 
   it("falls back to yellow paper for an unknown colour", () => {
