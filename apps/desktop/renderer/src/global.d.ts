@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 /** What the hidden listening window is told to do. */
 export type ListenCommand =
@@ -132,6 +132,16 @@ declare global {
         /** From the recording bar: open the recording in the video editor. */
         edit: (file: string) => void;
         onCommand: (handler: (command: RecorderCommand) => void) => () => void;
+      };
+      lock?: {
+        state: () => Promise<LockState>;
+        lock: () => Promise<LockState>;
+        /** Resolves with the state afterwards: still locked means the PIN was wrong. */
+        unlock: (pin: string) => Promise<LockState>;
+        /** Resolve with an error text, or null when done. */
+        setPin: (current: string, next: string) => Promise<string | null>;
+        removePin: (current: string) => Promise<string | null>;
+        onState: (handler: (state: LockState) => void) => () => void;
       };
       veditor?: {
         choose: () => Promise<VideoFile | null>;

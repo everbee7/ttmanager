@@ -359,6 +359,8 @@ export type RecorderJob = {
   /** Development only: record a moving test picture and a test tone instead of the screen and the microphone. */
   test?: boolean;
 };
+/** The app's own lock. `waitMs`: wrong PINs were tried, and no new try is taken before that long. */
+export type LockState = { hasPin: boolean; locked: boolean; waitMs: number };
 /** A video opened in the video editor. */
 export type VideoFile = { path: string; name: string; size: number; modifiedAtMs: number };
 export type RecorderCommand = "pause" | "resume" | "stop" | "discard" | "toggleMic" | "restart";
