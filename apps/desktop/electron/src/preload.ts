@@ -171,6 +171,14 @@ contextBridge.exposeInMainWorld("tt", {
     edit: (file: string) => ipcRenderer.send("rec:edit", file),
     onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)
   },
+  lock: {
+    state: () => ipcRenderer.invoke("lock:state"),
+    lock: () => ipcRenderer.invoke("lock:lock"),
+    unlock: (pin: string) => ipcRenderer.invoke("lock:unlock", pin),
+    setPin: (current: string, next: string) => ipcRenderer.invoke("lock:setPin", current, next),
+    removePin: (current: string) => ipcRenderer.invoke("lock:removePin", current),
+    onState: (handler: (state: unknown) => void) => subscribe("lock:state", handler)
+  },
   veditor: {
     choose: () => ipcRenderer.invoke("ved:choose"),
     open: (file: string) => ipcRenderer.invoke("ved:open", file),

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { AppSettings, DataTransferResult, TaskType } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LockSettings } from "@/components/AppLock";
 import { TimeField } from "@/components/DateTimeFields";
 import { CheckCircle2, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Trash2, TriangleAlert, X } from "lucide-react";
 
@@ -113,6 +114,7 @@ export function SettingsPage() {
           </form>
           {(addType.isError || saveType.isError || removeType.isError) && <p className="mt-3 text-[13px] text-urgent">Task type change failed. Check for duplicate names.</p>}
         </Panel>
+        {window.tt?.lock && <Panel title="App lock"><LockSettings /></Panel>}
         <Panel title="Data">
           <div className="flex flex-wrap gap-2">
             <DataButton icon={DatabaseBackup} label="Back up" primary action="backup" mutation={transferMutation} />

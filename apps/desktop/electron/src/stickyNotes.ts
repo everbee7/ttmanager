@@ -41,6 +41,8 @@ export class StickyNotes {
   private windows = new Map<string, BrowserWindow>();
   private boundsTimers = new Map<string, NodeJS.Timeout>();
   private hidden = false;
+  /** The app is locked: no note is on screen, whatever `hidden` says. */
+  private locked = false;
   private quitting = false;
   private restored = false;
 
@@ -109,6 +111,7 @@ export class StickyNotes {
 
   /** Hotkey: a new note on the desktop, ready to type in. */
   async newSticky() {
+    if (this.locked) throw new Error("TT Manager is locked");
     if (this.hidden) this.setHidden(false);
     const note = await this.create({ content: "", sticky: true });
     this.options.notifyMain({ id: note.id });
@@ -123,6 +126,13 @@ export class StickyNotes {
 
   count() {
     return this.windows.size;
+  }
+
+  /** While the app is locked the notes are put away; they come back as they were. */
+  setLocked(locked: boolean) {
+    if (this.locked === locked) return;
+    this.locked = locked;
+    this.showOrHide();
   }
 
   applyCaptureProtection() {
@@ -204,9 +214,14 @@ export class StickyNotes {
 
   private setHidden(hidden: boolean) {
     this.hidden = hidden;
+    this.showOrHide();
+  }
+
+  private showOrHide() {
+    const away = this.hidden || this.locked;
     for (const win of this.windows.values()) {
       if (win.isDestroyed()) continue;
-      if (hidden) win.hide();
+      if (away) win.hide();
       else {
         win.showInactive();
         win.setContentProtection(this.options.hideFromCapture());
@@ -252,7 +267,7 @@ export class StickyNotes {
     this.windows.set(note.id, win);
     if (note.onTop) win.setAlwaysOnTop(true, "floating");
     win.once("ready-to-show", () => {
-      if (win.isDestroyed() || this.hidden) return;
+      if (win.isDestroyed() || this.hidden || this.locked) return;
       if (focus) {
         win.show();
         win.focus();
