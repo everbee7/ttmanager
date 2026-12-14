@@ -332,6 +332,22 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		}
 	case "note.emptyTrash":
 		writeOK(w, map[string]bool{"emptied": true}, s.EmptyNoteTrash())
+	case "note.labels":
+		data, err := s.ListNoteLabels()
+		writeOK(w, data, err)
+	case "note.label.save":
+		var input store.NoteLabel
+		if decode(w, req.Payload, &input) {
+			data, err := s.SaveNoteLabel(input)
+			writeOK(w, data, err)
+		}
+	case "note.label.delete":
+		var input struct {
+			ID string `json:"id"`
+		}
+		if decode(w, req.Payload, &input) {
+			writeOK(w, map[string]bool{"deleted": true}, s.DeleteNoteLabel(input.ID))
+		}
 	case "plan.list":
 		var input struct {
 			From string `json:"from"`
