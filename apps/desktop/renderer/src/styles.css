@@ -99,10 +99,24 @@ button {
 .rich-text hr { border: 0; border-top: 1px solid hsl(var(--line)); }
 .rich-text ul[data-type="taskList"] { list-style: none; padding-left: 0.1em; }
 .rich-text ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5em; }
-.rich-text ul[data-type="taskList"] li > label { flex: 0 0 auto; margin-top: 0.2em; user-select: none; }
+.rich-text ul[data-type="taskList"] li > label { flex: 0 0 auto; display: inline-flex; margin-top: 0.17em; user-select: none; }
+.rich-text ul[data-type="taskList"] li + li { margin-top: 0.3em; }
 .rich-text ul[data-type="taskList"] li > div { flex: 1 1 auto; min-width: 0; }
-.rich-text ul[data-type="taskList"] li[data-checked="true"] > div { color: hsl(var(--muted)); text-decoration: line-through; }
-.rich-text input[type="checkbox"] { accent-color: hsl(var(--accent)); width: 14px; height: 14px; }
+.rich-text ul[data-type="taskList"] li > div { transition: color .15s; }
+.rich-text ul[data-type="taskList"] li[data-checked="true"] > div { color: hsl(var(--muted)); text-decoration: line-through; text-decoration-color: hsl(var(--muted) / 0.6); }
+/* A tick box drawn here instead of the system one: bigger, rounder, and it fills when ticked. */
+.rich-text input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; margin: 0; width: 17px; height: 17px; flex: 0 0 auto;
+  border: 1.5px solid hsl(var(--muted) / 0.75); border-radius: 6px; background: hsl(var(--surface) / 0.7) center / 0 no-repeat;
+  cursor: pointer; transition: background-color .15s, border-color .15s, background-size .15s, box-shadow .15s;
+}
+.rich-text input[type="checkbox"]:hover { border-color: hsl(var(--accent)); box-shadow: 0 0 0 3px hsl(var(--accent) / 0.16); }
+.rich-text input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px hsl(var(--accent) / 0.35); }
+.rich-text input[type="checkbox"]:checked {
+  border-color: hsl(var(--accent)); background-color: hsl(var(--accent)); background-size: 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.4l2.3 2.3 4.7-5'/%3E%3C/svg%3E");
+}
+.rich-text input[type="checkbox"]:disabled { cursor: default; box-shadow: none; }
 .rich-text-editor { min-height: 104px; }
 .rich-text-compact .rich-text-editor { min-height: 60px; }
 /* The text box itself fills the whole area, so a click anywhere lands in it. */

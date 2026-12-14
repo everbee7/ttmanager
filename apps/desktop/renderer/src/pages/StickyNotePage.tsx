@@ -1,9 +1,10 @@
-import { ArrowUpRight, Palette, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, MoreHorizontal, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { NOTE_COLORS, type Note, type NoteColor } from "@shared/contracts";
+import { NOTE_COLORS, type Note, type NoteColor, type NoteLabel } from "@shared/contracts";
+import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
 import { RichTextEditor } from "@/components/RichTextEditor";
-import { paperOf, splitNote } from "@/lib/notes";
+import { checklistProgress, labelsOf, noteHead, paperOf } from "@/lib/notes";
 import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
 
 const SAVE_DELAY_MS = 350;
@@ -14,38 +15,63 @@ export function StickyNotePage() {
   const id = params.get("id") ?? "";
   const [note, setNote] = useState<Note | null>(null);
   const [revision, setRevision] = useState(0);
-  const [choosingColor, setChoosingColor] = useState(false);
-  const pending = useRef<string | null>(null);
+  const [labels, setLabels] = useState<NoteLabel[]>([]);
+  const [menu, setMenu] = useState(false);
+  // What is on screen right now: the typed title and text may be ahead of the saved note.
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const pending = useRef<{ title?: string; content?: string } | null>(null);
   const timer = useRef<number | null>(null);
+  const menuRef = useDismiss(menu, () => setMenu(false));
 
   async function flush() {
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = null;
-    const content = pending.current;
-    if (content === null) return;
+    const change = pending.current;
+    if (change === null) return;
     pending.current = null;
-    await window.tt?.notes.update(id, { content }).catch(() => { pending.current ??= content; });
+    await window.tt?.notes.update(id, change).catch(() => { pending.current = { ...change, ...pending.current }; });
   }
 
-  function onType(html: string) {
-    const content = normalizeEditorHtml(html) ?? "";
-    pending.current = content;
-    document.title = splitNote(contentToPlain(content)).title || "Note";
+  function later(change: { title?: string; content?: string }) {
+    pending.current = { ...pending.current, ...change };
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
   }
+
+  function onType(html: string) {
+    const next = normalizeEditorHtml(html) ?? "";
+    setContent(next);
+    later({ content: next });
+  }
+
+  function onTitle(next: string) {
+    setTitle(next);
+    later({ title: next });
+  }
+
+  const head = noteHead(title, contentToPlain(content));
+  useEffect(() => {
+    document.title = head.title || "Note";
+  }, [head.title]);
 
   useEffect(() => {
     const bridge = window.tt?.notes;
     if (!bridge || !id) return;
     const load = (reset: boolean) => bridge.get(id).then((fresh) => {
       setNote(fresh);
-      document.title = splitNote(contentToPlain(fresh.content)).title || "Note";
+      // Text that is being typed here stays; everything else follows the saved note.
+      if (pending.current?.title === undefined) setTitle(fresh.title);
+      if (pending.current?.content === undefined) setContent(fresh.content);
       if (reset) setRevision((value) => value + 1);
     }).catch(() => undefined);
+    const loadLabels = () => bridge.labels().then(setLabels).catch(() => undefined);
     void load(false);
+    void loadLabels();
     // Edited somewhere else (the Notes tab): show that version, unless this one is being typed in.
     const stop = bridge.onChange((change) => {
+      // A change without a note id is to the labels themselves.
+      if (!change.id) void loadLabels();
       if (change.id && change.id !== id) return;
       void load(pending.current === null && !document.hasFocus());
     });
@@ -64,7 +90,7 @@ export function StickyNotePage() {
     document.body.style.background = paper.paper;
   }, [paper.paper]);
 
-  async function patch(change: Partial<Pick<Note, "color" | "onTop">>) {
+  async function patch(change: Partial<Pick<Note, "color" | "onTop" | "collapsed" | "labels">>) {
     if (!note) return;
     setNote({ ...note, ...change });
     await window.tt?.notes.update(id, change).catch(() => undefined);
@@ -76,6 +102,15 @@ export function StickyNotePage() {
   async function remove() {
     await flush();
     await window.tt?.notes.remove(id);
+  }
+  function roll() {
+    if (!note) return;
+    setMenu(false);
+    void patch({ collapsed: !note.collapsed });
+  }
+  function toggleLabel(labelId: string) {
+    if (!note) return;
+    void patch({ labels: note.labels.includes(labelId) ? note.labels.filter((one) => one !== labelId) : [...note.labels, labelId] });
   }
   async function another() {
     await window.tt?.notes.create({ sticky: true, color: note?.color });
@@ -95,6 +130,9 @@ export function StickyNotePage() {
       } else if (key === "w") {
         event.preventDefault();
         void close();
+      } else if (key === "m") {
+        event.preventDefault();
+        roll();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -103,41 +141,82 @@ export function StickyNotePage() {
 
   if (!note) return <div className="fixed inset-0" style={{ background: paper.paper }} />;
 
+  const mine = labelsOf(note.labels, labels);
+  const progress = checklistProgress(content);
   return (
     <div className="note-paper group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper }}>
-      <div className="note-drag flex h-8 shrink-0 items-center gap-0.5 px-1" style={{ background: paper.edge }}>
-        <HeaderButton label="New note (Ctrl+N)" onClick={() => void another()}><Plus size={15} /></HeaderButton>
-        {choosingColor ? (
-          <div className="note-no-drag flex items-center gap-1 px-1" role="group" aria-label="Color">
+      <div className={`note-drag relative flex shrink-0 items-center gap-0.5 px-1 ${note.collapsed ? "h-full" : "h-[34px]"}`} style={{ background: paper.edge }}>
+        <HeaderButton label={note.collapsed ? "Roll down (Ctrl+M)" : "Roll up (Ctrl+M)"} onClick={roll}>{note.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}</HeaderButton>
+        {/* The box is as wide as its text, so the rest of the bar stays free to drag the note by. */}
+        <span className="note-no-drag inline-grid min-w-[40px] max-w-[62%] items-center">
+          <span className="invisible col-start-1 row-start-1 whitespace-pre px-1 text-[13px] font-semibold" aria-hidden="true">{title || head.title || "Title"}</span>
+          <input
+            className="col-start-1 row-start-1 h-6 w-full min-w-0 rounded-[6px] bg-transparent px-1 text-[13px] font-semibold text-black/85 outline-none placeholder:font-medium placeholder:text-black/45 hover:bg-black/5 focus:bg-white/60"
+            value={title}
+            maxLength={120}
+            placeholder={head.title || "Title"}
+            aria-label="Title"
+            spellCheck={false}
+            onChange={(event) => onTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+            }}
+          />
+        </span>
+        <div className="h-full min-w-0 flex-1" />
+        {progress.total > 0 && <span className="shrink-0 px-1 text-[11px] font-semibold tabular-nums text-black/55" title="Checklist">{progress.done}/{progress.total}</span>}
+        {note.onTop && <HeaderButton label="Stop keeping on top" active onClick={() => void patch({ onTop: false })}><Pin size={13} /></HeaderButton>}
+        {!note.collapsed && (
+          <div className={`flex items-center gap-0.5 transition-opacity ${menu ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
+            <HeaderButton label="New note (Ctrl+N)" onClick={() => void another()}><Plus size={15} /></HeaderButton>
+            <span className="contents" data-menu-button><HeaderButton label="More" active={menu} onClick={() => setMenu((open) => !open)}><MoreHorizontal size={15} /></HeaderButton></span>
+          </div>
+        )}
+        <HeaderButton label="Close (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
+        {progress.total > 0 && <span className="pointer-events-none absolute bottom-0 left-0 h-[2px] bg-black/35 transition-[width]" style={{ width: `${(progress.done / progress.total) * 100}%` }} aria-hidden="true" />}
+      </div>
+      {menu && !note.collapsed && (
+        <div ref={menuRef} className="absolute left-1 right-1 top-[36px] z-10 ml-auto flex max-h-[calc(100%-40px)] max-w-[236px] flex-col overflow-auto rounded-[10px] border border-black/15 bg-white shadow-lg" role="menu" aria-label="Note">
+          <div className="flex items-center justify-between gap-1 px-2.5 py-2" role="group" aria-label="Color">
             {NOTE_COLORS.map((color: NoteColor) => (
               <button
                 key={color}
-                className={`h-4 w-4 rounded-full border transition hover:scale-110 ${note.color === color ? "border-black/70 ring-1 ring-black/40" : "border-black/20"}`}
+                className={`h-[18px] w-[18px] rounded-full border outline-none transition hover:scale-110 focus-visible:ring-2 focus-visible:ring-black/50 ${note.color === color ? "border-black/70 ring-1 ring-black/40" : "border-black/20"}`}
                 style={{ background: paperOf(color).paper }}
                 title={paperOf(color).label}
                 aria-label={paperOf(color).label}
                 aria-pressed={note.color === color}
-                onClick={() => {
-                  setChoosingColor(false);
-                  void patch({ color });
-                }}
+                onClick={() => void patch({ color })}
               />
             ))}
           </div>
-        ) : <div className="h-full min-w-0 flex-1" />}
-        {choosingColor && <div className="h-full min-w-0 flex-1" />}
-        <div className={`flex items-center gap-0.5 transition-opacity ${note.onTop || choosingColor ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
-          <HeaderButton label="Color" active={choosingColor} onClick={() => setChoosingColor((open) => !open)}><Palette size={14} /></HeaderButton>
-          <HeaderButton label={note.onTop ? "Stop keeping on top" : "Keep on top"} active={note.onTop} onClick={() => void patch({ onTop: !note.onTop })}>{note.onTop ? <Pin size={14} /> : <PinOff size={14} />}</HeaderButton>
-          <HeaderButton label="Open in Notes" onClick={() => void openInApp()}><ArrowUpRight size={15} /></HeaderButton>
-          <HeaderButton label="Move to trash" onClick={() => void remove()}><Trash2 size={14} /></HeaderButton>
+          <div className="border-t border-black/10">
+            <LabelMenu labels={labels} chosen={note.labels} onToggle={toggleLabel} onChanged={() => void window.tt?.notes.labels().then(setLabels)} />
+          </div>
+          <div className="border-t border-black/10 p-1 text-[12px]">
+            <MenuRow onClick={() => void patch({ onTop: !note.onTop })}>{note.onTop ? <PinOff size={13} /> : <Pin size={13} />}{note.onTop ? "Stop keeping on top" : "Keep on top"}</MenuRow>
+            <MenuRow onClick={() => void openInApp()}><ArrowUpRight size={13} />Open in Notes</MenuRow>
+            <MenuRow onClick={() => void remove()}><Trash2 size={13} />Move to trash</MenuRow>
+          </div>
         </div>
-        <HeaderButton label="Close (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
-      </div>
-      <div className="min-h-0 flex-1">
+      )}
+      {mine.length > 0 && !note.collapsed && (
+        <div className="flex shrink-0 flex-wrap gap-1 px-3 pt-1.5">
+          {mine.map((label) => <LabelChip key={label.id} label={label} small />)}
+        </div>
+      )}
+      <div className={`min-h-0 flex-1 ${note.collapsed ? "hidden" : ""}`}>
         <RichTextEditor value={note.content} onChange={onType} resetKey={`${id}:${revision}`} label="Note" placeholder="Write a note..." layout="sticky" autoFocus={params.get("focus") === "1"} />
       </div>
     </div>
+  );
+}
+
+function MenuRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="flex w-full items-center gap-2 rounded-[7px] px-2 py-1.5 text-left text-black/80 outline-none hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-black/40" role="menuitem" onClick={onClick}>
+      {children}
+    </button>
   );
 }
 
