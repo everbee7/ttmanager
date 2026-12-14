@@ -10,6 +10,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { Toaster } from "@/components/Toaster";
 import { useTimer } from "@/lib/useTimer";
 import { formatClock } from "@/components/ui";
+import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
 
 const nav = [
   { to: "/", label: "Today", icon: LayoutDashboard },
@@ -39,6 +40,8 @@ export function AppShell() {
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot, refetchInterval: 30_000 });
   const activeMutations = useIsMutating();
   const [showActivity, setShowActivity] = useState(false);
+  const lock = useAppLock();
+  const locked = !lock || lock.locked;
   const loadingLabel = !data ? "Loading" : activeMutations > 0 ? "Saving" : "";
   useEffect(() => {
     if (!loadingLabel) {
@@ -56,6 +59,7 @@ export function AppShell() {
   useEffect(() => {
     const unsubscribeNavigate = window.tt?.onNavigate?.((path) => navigate(path)) ?? (() => undefined);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (locked) return;
       if (event.ctrlKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandPaletteOpen(true);
@@ -70,7 +74,11 @@ export function AppShell() {
       window.removeEventListener("keydown", onKeyDown);
       unsubscribeNavigate();
     };
-  }, [navigate, setCommandPaletteOpen]);
+  }, [navigate, setCommandPaletteOpen, locked]);
+  useEffect(() => { if (locked) setCommandPaletteOpen(false); }, [locked, setCommandPaletteOpen]);
+  // Locked: nothing of the app is on the page, only the lock.
+  if (!lock) return <div className="h-full bg-surface" />;
+  if (lock.locked) return <LockScreen state={lock} />;
   return (
     <div className="flex h-full overflow-hidden bg-surface text-ink">
       <motion.aside animate={{ width: collapsed ? 72 : 232 }} transition={{ duration: 0.16 }} className="border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
@@ -103,6 +111,7 @@ export function AppShell() {
           </button>
           <div className="flex items-center gap-3">
             <span className="text-[12px] text-muted">{data?.settings.defaultTimezone ?? "America/Denver"}</span>
+            <LockButton state={lock} />
           </div>
           {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}
         </header>
