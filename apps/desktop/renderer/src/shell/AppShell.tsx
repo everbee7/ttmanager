@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from "react-router-dom";
-import { Activity, AppWindow, AudioLines, BellRing, CalendarDays, ListTodo, Video, CheckSquare, Clapperboard, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Plus, Timer as TimerIcon } from "lucide-react";
+import { Activity, AppWindow, AudioLines, BellRing, CalendarDays, ListTodo, Video, CheckSquare, Clapperboard, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Timer as TimerIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -103,9 +103,6 @@ export function AppShell() {
           </button>
           <div className="flex items-center gap-3">
             <span className="text-[12px] text-muted">{data?.settings.defaultTimezone ?? "America/Denver"}</span>
-            <button className="focus-ring inline-flex items-center gap-2 rounded-[12px] bg-accent px-3 py-2 font-semibold text-surface hover:opacity-90" onClick={() => navigate("/timeline?add=period")}>
-              <Plus size={16} /> Add
-            </button>
           </div>
           {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}
         </header>
