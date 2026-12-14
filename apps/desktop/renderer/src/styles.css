@@ -133,10 +133,11 @@ button {
 
 /* A rolled-up note is laid out by the height its window really has, not by what was asked
    for, so the bar and the text can never be out of step with the window. */
-.note-bar { height: 34px; }
+.note-bar { height: 40px; }
 @media (max-height: 60px) {
-  .note-bar { height: 100%; }
   .note-body { display: none !important; }
+  /* Should the window be a little taller than the bar, the rest is bar colour too. */
+  .note-paper { background: var(--note-edge) !important; }
 }
 .note-drag { -webkit-app-region: drag; }
 .note-drag button, .note-no-drag { -webkit-app-region: no-drag; }

@@ -50,6 +50,7 @@ declare global {
         status: () => Promise<ReminderRuntimeStatus[]>;
         test: (id: string) => Promise<void>;
         restart: (id: string) => Promise<void>;
+        hold: (id: string, held: boolean) => Promise<void>;
       };
       worklog: { status: () => Promise<WorklogStatus> };
       windowTools: {
@@ -103,11 +104,12 @@ declare global {
         labels: () => Promise<NoteLabel[]>;
         saveLabel: (label: { id?: string; name: string; color?: string }) => Promise<NoteLabel>;
         deleteLabel: (id: string) => Promise<void>;
-        /* onChange below: `collapsed` is set when the note was rolled by a double-click on its bar. */
+        dragStart: () => Promise<void>;
+        dragEnd: () => Promise<void>;
         desktop: () => Promise<DesktopNotes>;
         setHidden: (hidden: boolean) => Promise<DesktopNotes>;
         onDesktop: (handler: (state: DesktopNotes) => void) => () => void;
-        onChange: (handler: (change: { id?: string; collapsed?: boolean }) => void) => () => void;
+        onChange: (handler: (change: { id?: string }) => void) => () => void;
       };
       media?: {
         get: () => Promise<MediaSettings>;

@@ -85,7 +85,8 @@ contextBridge.exposeInMainWorld("tt", {
   reminders: {
     status: () => ipcRenderer.invoke("reminders:status"),
     test: (id: string) => ipcRenderer.invoke("reminders:test", id),
-    restart: (id: string) => ipcRenderer.invoke("reminders:restart", id)
+    restart: (id: string) => ipcRenderer.invoke("reminders:restart", id),
+    hold: (id: string, held: boolean) => ipcRenderer.invoke("reminders:hold", id, held)
   },
   worklog: {
     status: () => ipcRenderer.invoke("worklog:status")
@@ -145,7 +146,9 @@ contextBridge.exposeInMainWorld("tt", {
     desktop: () => ipcRenderer.invoke("notes:desktop"),
     setHidden: (hidden: boolean) => ipcRenderer.invoke("notes:setHidden", hidden),
     onDesktop: (handler: (state: unknown) => void) => subscribe("notes:desktop", handler),
-    onChange: (handler: (change: { id?: string; collapsed?: boolean }) => void) => subscribe("notes:changed", handler)
+    dragStart: () => ipcRenderer.invoke("notes:dragStart"),
+    dragEnd: () => ipcRenderer.invoke("notes:dragEnd"),
+    onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
   },
   media: {
     get: () => ipcRenderer.invoke("media:get"),
