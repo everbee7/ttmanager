@@ -127,3 +127,67 @@ func TestWindowToolsUpgradeAddsNoteHotkeys(t *testing.T) {
 		t.Fatalf("version 2 choices must be kept: %+v", v2)
 	}
 }
+
+func TestNoteTitleLabelsAndRollUp(t *testing.T) {
+	s := testStore(t)
+	labels, err := s.ListNoteLabels()
+	if err != nil || len(labels) != len(starterLabels) || labels[0].Name != "To do" {
+		t.Fatalf("a new store starts with the starter labels: %+v, %v", labels, err)
+	}
+	todo, done := labels[0].ID, labels[1].ID
+
+	note, err := s.CreateNote(NoteInput{Title: "  Reply   to Sam ", Content: "<p>Hi</p>", Labels: []string{todo, todo, "bad,id", done}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note.Title != "Reply to Sam" || len(note.Labels) != 2 || note.Labels[0] != todo || note.Labels[1] != done || note.Collapsed {
+		t.Fatalf("unexpected note: %+v", note)
+	}
+
+	// Labelling and rolling up are not edits; a new title is.
+	yes := true
+	only := []string{done}
+	same, err := s.UpdateNote(NotePatch{ID: note.ID, Labels: &only, Collapsed: &yes})
+	if err != nil || same.UpdatedAtUTC != note.UpdatedAtUTC || len(same.Labels) != 1 || !same.Collapsed {
+		t.Fatalf("labels and roll-up must not change the edit time: %+v, %v", same, err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	title := "Reply to Sam today"
+	renamed, err := s.UpdateNote(NotePatch{ID: note.ID, Title: &title})
+	if err != nil || renamed.Title != title || renamed.UpdatedAtUTC == note.UpdatedAtUTC {
+		t.Fatalf("a new title is an edit: %+v, %v", renamed, err)
+	}
+
+	// Labels: made, renamed, never two with one name, and gone from the notes when deleted.
+	own, err := s.SaveNoteLabel(NoteLabel{Name: " Email   template 2 ", Color: "nope"})
+	if err != nil || own.Name != "Email template 2" || own.Color != "gray" || own.ID == "" {
+		t.Fatalf("unexpected label: %+v, %v", own, err)
+	}
+	if _, err := s.SaveNoteLabel(NoteLabel{Name: "to DO"}); err == nil {
+		t.Fatal("two labels with the same name must be refused")
+	}
+	if recoloured, err := s.SaveNoteLabel(NoteLabel{ID: own.ID, Name: "Templates", Color: "pink"}); err != nil || recoloured.Name != "Templates" || recoloured.Color != "pink" {
+		t.Fatalf("rename failed: %+v, %v", recoloured, err)
+	}
+	both := []string{todo, done, own.ID}
+	if _, err := s.UpdateNote(NotePatch{ID: note.ID, Labels: &both}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteNoteLabel(done); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.GetNote(note.ID)
+	if len(after.Labels) != 2 || after.Labels[0] != todo || after.Labels[1] != own.ID {
+		t.Fatalf("the deleted label should be off the note, the others kept: %+v", after.Labels)
+	}
+	if labels, _ = s.ListNoteLabels(); len(labels) != len(starterLabels) {
+		t.Fatalf("one label deleted, one made: %+v", labels)
+	}
+	// Starter labels that were deleted do not come back when the store is opened again.
+	if err := s.migrateNotes(); err != nil {
+		t.Fatal(err)
+	}
+	if labels, _ = s.ListNoteLabels(); len(labels) != len(starterLabels) {
+		t.Fatalf("migrating again must not add labels: %+v", labels)
+	}
+}

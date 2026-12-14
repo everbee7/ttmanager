@@ -1,14 +1,19 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle } from "electron";
+import fs from "node:fs";
+import path from "node:path";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 export type Note = {
   id: string;
+  title: string;
   content: string;
   color: string;
+  labels: string[];
   pinned: boolean;
   sticky: boolean;
   onTop: boolean;
+  collapsed: boolean;
   hasBounds: boolean;
   x: number;
   y: number;
@@ -18,8 +23,15 @@ export type Note = {
   updatedAtUtc: string;
   deletedAtUtc: string | null;
 };
-type NotePatch = Partial<Pick<Note, "content" | "color" | "pinned" | "sticky" | "onTop">>;
+type NotePatch = Partial<Pick<Note, "title" | "content" | "color" | "labels" | "pinned" | "sticky" | "onTop" | "collapsed">>;
+type NoteLabel = { id: string; name: string; color: string };
+/** The notes on the desktop as a whole: how many there are and whether they are put away. */
+export type DesktopNotes = { count: number; hidden: boolean };
 type Options = {
+  /** Where the app keeps its own small files. */
+  dataDir: () => string;
+  /** The number of notes on the desktop changed, or they were hidden or shown. */
+  desktopChanged: (state: DesktopNotes) => void;
   hideFromCapture: () => boolean;
   /** Tells the main window that notes changed (it is not one of our windows). */
   notifyMain: (payload: { id?: string }) => void;
@@ -30,6 +42,9 @@ type Options = {
 
 const DEFAULT_SIZE = { width: 280, height: 260 };
 const MIN_SIZE = { width: 220, height: 150 };
+const MAX_NEW_SIZE = { width: 900, height: 900 };
+/** A rolled-up note is only its title bar. */
+const BAR_HEIGHT = 34;
 const PAPER: Record<string, string> = { yellow: "#FDF3B4", green: "#D3F2C4", blue: "#CFE6FB", pink: "#FBD3E0", purple: "#E3D7FA", gray: "#E7E9EE" };
 
 /**
@@ -40,6 +55,10 @@ const PAPER: Record<string, string> = { yellow: "#FDF3B4", green: "#D3F2C4", blu
 export class StickyNotes {
   private windows = new Map<string, BrowserWindow>();
   private boundsTimers = new Map<string, NodeJS.Timeout>();
+  /** Notes that are rolled up, with the height each goes back to. */
+  private rolled = new Map<string, number>();
+  /** The size the last note was dragged to: the next new note starts with it. */
+  private lastSize = { ...DEFAULT_SIZE };
   private hidden = false;
   /** The app is locked: no note is on screen, whatever `hidden` says. */
   private locked = false;
@@ -57,11 +76,11 @@ export class StickyNotes {
     };
     ipcMain.handle("notes:list", guard((_event, trashed: boolean) => this.unwrap(this.backend<Note[]>({ type: "note.list", payload: { trashed: Boolean(trashed) } }))));
     ipcMain.handle("notes:get", guard((_event, id: string) => this.unwrap(this.backend<Note>({ type: "note.get", payload: { id: String(id) } }))));
-    ipcMain.handle("notes:create", guard(async (event, input: { content?: string; color?: string; sticky?: boolean }) => {
+    ipcMain.handle("notes:create", guard(async (event, input: { title?: string; content?: string; color?: string; labels?: string[]; sticky?: boolean }) => {
       const from = this.noteOf(event);
       // A note made from a desktop note opens next to it.
       const near = from ? this.windows.get(from)?.getBounds() : undefined;
-      const note = await this.create({ content: String(input?.content ?? ""), color: input?.color, sticky: Boolean(input?.sticky) }, near);
+      const note = await this.create({ title: String(input?.title ?? ""), content: String(input?.content ?? ""), color: input?.color, labels: Array.isArray(input?.labels) ? input.labels.map(String) : [], sticky: Boolean(input?.sticky) }, near);
       this.changed(event, note.id);
       return note;
     }));
@@ -98,6 +117,22 @@ export class StickyNotes {
       this.changed(event, String(id));
     }));
     ipcMain.handle("notes:openInApp", guard((_event, id: string) => this.options.openInApp(String(id))));
+    ipcMain.handle("notes:labels", guard(() => this.unwrap(this.backend<NoteLabel[]>({ type: "note.labels" }))));
+    ipcMain.handle("notes:saveLabel", guard(async (event, label: Partial<NoteLabel>) => {
+      const saved = await this.unwrap(this.backend<NoteLabel>({ type: "note.label.save", payload: { id: String(label?.id ?? ""), name: String(label?.name ?? ""), color: String(label?.color ?? "") } }));
+      this.changed(event);
+      return saved;
+    }));
+    ipcMain.handle("notes:deleteLabel", guard(async (event, id: string) => {
+      await this.unwrap(this.backend({ type: "note.label.delete", payload: { id: String(id) } }));
+      this.changed(event);
+    }));
+    ipcMain.handle("notes:desktop", guard(() => this.desktop()));
+    ipcMain.handle("notes:setHidden", guard((_event, hidden: boolean) => {
+      if (!this.locked) this.setHidden(Boolean(hidden));
+      return this.desktop();
+    }));
+    this.loadState();
   }
 
   /** Puts the notes that were on the desktop back, once, when the app starts. */
@@ -107,13 +142,31 @@ export class StickyNotes {
     if (!result.ok) return;
     this.restored = true;
     for (const note of result.data) if (note.sticky) this.open(note, false);
+    this.options.desktopChanged(this.desktop());
+  }
+
+  /** How many notes are on the desktop, and whether they are put away. */
+  desktop(): DesktopNotes {
+    return { count: this.windows.size, hidden: this.hidden };
+  }
+
+  /** Called when the app quits: a note moved or sized a moment ago still has its place to save. */
+  async shutdown() {
+    const saves: Promise<unknown>[] = [];
+    for (const [id, timer] of this.boundsTimers) {
+      clearTimeout(timer);
+      const win = this.windows.get(id);
+      if (win && !win.isDestroyed()) saves.push(this.backend({ type: "note.update", payload: { id, bounds: this.boundsOf(id, win) } }));
+    }
+    this.boundsTimers.clear();
+    await Promise.all(saves).catch(() => undefined);
   }
 
   /** Hotkey: a new note on the desktop, ready to type in. */
   async newSticky() {
     if (this.locked) throw new Error("TT Manager is locked");
     if (this.hidden) this.setHidden(false);
-    const note = await this.create({ content: "", sticky: true });
+    const note = await this.create({ title: "", content: "", labels: [], sticky: true });
     this.options.notifyMain({ id: note.id });
     return note;
   }
@@ -152,7 +205,7 @@ export class StickyNotes {
     return result.data;
   }
 
-  private async create(input: { content: string; color?: string; sticky: boolean }, near?: Rectangle) {
+  private async create(input: { title: string; content: string; color?: string; labels: string[]; sticky: boolean }, near?: Rectangle) {
     const bounds = input.sticky ? this.placement(near) : undefined;
     const note = await this.unwrap(this.backend<Note>({ type: "note.create", payload: { ...input, bounds } }));
     if (note.sticky) this.open(note, true);
@@ -180,6 +233,7 @@ export class StickyNotes {
       } else {
         win.setAlwaysOnTop(note.onTop, "floating");
         win.setBackgroundColor(PAPER[note.color] ?? PAPER.yellow);
+        this.roll(note.id, win, note.collapsed);
       }
     } else if (win) {
       this.close(note.id);
@@ -194,7 +248,62 @@ export class StickyNotes {
   private close(id: string) {
     const win = this.windows.get(id);
     this.windows.delete(id);
+    this.rolled.delete(id);
     if (win && !win.isDestroyed()) win.destroy();
+    this.options.desktopChanged(this.desktop());
+  }
+
+  /**
+   * Rolls a note up to its title bar, or back down to the size it had. The
+   * place it is saved with is always its full size, so it opens right next time.
+   */
+  private roll(id: string, win: BrowserWindow, up: boolean) {
+    if (up === this.rolled.has(id)) return;
+    const bounds = win.getBounds();
+    if (up) {
+      this.rolled.set(id, bounds.height);
+      win.setMinimumSize(MIN_SIZE.width, BAR_HEIGHT);
+      win.setMaximumSize(10_000, BAR_HEIGHT);
+      win.setBounds({ ...bounds, height: BAR_HEIGHT });
+    } else {
+      const height = Math.max(MIN_SIZE.height, this.rolled.get(id) ?? DEFAULT_SIZE.height);
+      this.rolled.delete(id);
+      win.setMaximumSize(10_000, 10_000);
+      win.setMinimumSize(MIN_SIZE.width, MIN_SIZE.height);
+      // Rolled down again near the bottom of the screen, it moves up enough to be seen whole.
+      win.setBounds(fitToScreen({ ...bounds, height }));
+    }
+  }
+
+  /** The place and full size of a note's window, whether it is rolled up or not. */
+  private boundsOf(id: string, win: BrowserWindow) {
+    const bounds = win.getBounds();
+    return { ...bounds, height: this.rolled.get(id) ?? bounds.height };
+  }
+
+  private stateFile() {
+    return path.join(this.options.dataDir(), "desktop-notes.json");
+  }
+
+  private loadState() {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; size?: { width?: unknown; height?: unknown } };
+      this.hidden = raw.hidden === true;
+      const width = Number(raw.size?.width);
+      const height = Number(raw.size?.height);
+      if (width >= MIN_SIZE.width && height >= MIN_SIZE.height) this.lastSize = { width: Math.min(width, MAX_NEW_SIZE.width), height: Math.min(height, MAX_NEW_SIZE.height) };
+    } catch {
+      // Nothing kept yet.
+    }
+  }
+
+  private saveState() {
+    try {
+      fs.mkdirSync(this.options.dataDir(), { recursive: true });
+      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, size: this.lastSize }));
+    } catch {
+      // It still holds for this run of the app.
+    }
   }
 
   /** Takes a note off the desktop. One that was never written in is thrown away instead of kept. */
@@ -213,8 +322,11 @@ export class StickyNotes {
   }
 
   private setHidden(hidden: boolean) {
+    if (this.hidden === hidden) return;
     this.hidden = hidden;
+    this.saveState();
     this.showOrHide();
+    this.options.desktopChanged(this.desktop());
   }
 
   private showOrHide() {
@@ -234,9 +346,9 @@ export class StickyNotes {
     const anchor = near ? { x: near.x + 28, y: near.y + 28 } : (() => {
       const cursor = screen.getCursorScreenPoint();
       const step = (this.windows.size % 6) * 28;
-      return { x: cursor.x - DEFAULT_SIZE.width / 2 + step, y: cursor.y - 20 + step };
+      return { x: cursor.x - this.lastSize.width / 2 + step, y: cursor.y - 20 + step };
     })();
-    return fitToScreen({ ...DEFAULT_SIZE, ...anchor });
+    return fitToScreen({ ...this.lastSize, ...anchor });
   }
 
   private open(note: Note, focus: boolean) {
@@ -266,6 +378,8 @@ export class StickyNotes {
     }, `/note?id=${encodeURIComponent(note.id)}${focus ? "&focus=1" : ""}`);
     this.windows.set(note.id, win);
     if (note.onTop) win.setAlwaysOnTop(true, "floating");
+    if (note.collapsed) this.roll(note.id, win, true);
+    this.options.desktopChanged(this.desktop());
     win.once("ready-to-show", () => {
       if (win.isDestroyed() || this.hidden || this.locked) return;
       if (focus) {
@@ -282,15 +396,24 @@ export class StickyNotes {
       if (pending) clearTimeout(pending);
       this.boundsTimers.set(note.id, setTimeout(() => {
         this.boundsTimers.delete(note.id);
-        if (!win.isDestroyed()) void this.backend({ type: "note.update", payload: { id: note.id, bounds: win.getBounds() } });
+        if (!win.isDestroyed()) void this.backend({ type: "note.update", payload: { id: note.id, bounds: this.boundsOf(note.id, win) } });
       }, 400));
     };
     win.on("moved", saveBounds);
-    win.on("resized", saveBounds);
+    win.on("resized", () => {
+      saveBounds();
+      // The size a note was given by hand is the size the next new note starts with.
+      if (win.isDestroyed()) return;
+      const size = this.boundsOf(note.id, win);
+      this.lastSize = { width: Math.min(size.width, MAX_NEW_SIZE.width), height: Math.min(size.height, MAX_NEW_SIZE.height) };
+      this.saveState();
+    });
     win.on("closed", () => {
       // Closed by the system (Alt+F4) rather than our own button: treat it the same way.
       if (this.windows.get(note.id) !== win) return;
       this.windows.delete(note.id);
+      this.rolled.delete(note.id);
+      this.options.desktopChanged(this.desktop());
       if (this.quitting || this.options.isQuitting()) return;
       void this.unstick(note.id).then(() => this.options.notifyMain({ id: note.id }));
     });
@@ -304,6 +427,9 @@ function cleanPatch(patch: NotePatch): NotePatch {
   if (typeof patch?.pinned === "boolean") out.pinned = patch.pinned;
   if (typeof patch?.sticky === "boolean") out.sticky = patch.sticky;
   if (typeof patch?.onTop === "boolean") out.onTop = patch.onTop;
+  if (typeof patch?.title === "string") out.title = patch.title;
+  if (typeof patch?.collapsed === "boolean") out.collapsed = patch.collapsed;
+  if (Array.isArray(patch?.labels)) out.labels = patch.labels.map(String);
   return out;
 }
 
