@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 /** What the hidden listening window is told to do. */
 export type ListenCommand =
@@ -91,7 +91,7 @@ declare global {
       notes: {
         list: (trashed?: boolean) => Promise<Note[]>;
         get: (id: string) => Promise<Note>;
-        create: (input: { content?: string; color?: string; sticky?: boolean }) => Promise<Note>;
+        create: (input: { title?: string; content?: string; color?: string; labels?: string[]; sticky?: boolean }) => Promise<Note>;
         update: (id: string, patch: NotePatch) => Promise<Note>;
         remove: (id: string) => Promise<void>;
         restore: (id: string) => Promise<Note>;
@@ -100,6 +100,12 @@ declare global {
         discardIfEmpty: (id: string) => Promise<void>;
         closeSticky: (id: string) => Promise<void>;
         openInApp: (id: string) => Promise<void>;
+        labels: () => Promise<NoteLabel[]>;
+        saveLabel: (label: { id?: string; name: string; color?: string }) => Promise<NoteLabel>;
+        deleteLabel: (id: string) => Promise<void>;
+        desktop: () => Promise<DesktopNotes>;
+        setHidden: (hidden: boolean) => Promise<DesktopNotes>;
+        onDesktop: (handler: (state: DesktopNotes) => void) => () => void;
         onChange: (handler: (change: { id?: string }) => void) => () => void;
       };
       media?: {

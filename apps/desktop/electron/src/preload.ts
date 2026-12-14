@@ -139,6 +139,12 @@ contextBridge.exposeInMainWorld("tt", {
     discardIfEmpty: (id: string) => ipcRenderer.invoke("notes:discardIfEmpty", id),
     closeSticky: (id: string) => ipcRenderer.invoke("notes:closeSticky", id),
     openInApp: (id: string) => ipcRenderer.invoke("notes:openInApp", id),
+    labels: () => ipcRenderer.invoke("notes:labels"),
+    saveLabel: (label: unknown) => ipcRenderer.invoke("notes:saveLabel", label),
+    deleteLabel: (id: string) => ipcRenderer.invoke("notes:deleteLabel", id),
+    desktop: () => ipcRenderer.invoke("notes:desktop"),
+    setHidden: (hidden: boolean) => ipcRenderer.invoke("notes:setHidden", hidden),
+    onDesktop: (handler: (state: unknown) => void) => subscribe("notes:desktop", handler),
     onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
   },
   media: {

@@ -78,6 +78,11 @@ const colorHistory = new ColorHistory(() => app.getPath("userData"), (colors) =>
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("colors:changed", colors);
 });
 const stickyNotes = new StickyNotes(requestBackend, createToolWindow, {
+  dataDir: () => app.getPath("userData"),
+  desktopChanged: (state) => {
+    sendToMain("notes:desktop", state);
+    createTrayMenu();
+  },
   hideFromCapture: () => windowTools.hideFromCapture(),
   notifyMain: (payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("notes:changed", payload);
@@ -313,6 +318,7 @@ function createTrayMenu() {
           { label: "Record audio", click: () => void recorder.start("audio").catch(() => undefined) }
         ]),
     { label: trayListening ? "Stop transcribing" : "Transcribe", click: () => void transcriber.toggle() },
+    ...(stickyNotes.count() && !appLock.isLocked() ? [{ label: stickyNotes.desktop().hidden ? "Show notes" : "Hide notes", click: () => void stickyNotes.toggleAll() }] : []),
     ...(appLock.state().hasPin && !appLock.isLocked() ? [{ label: "Lock", click: () => void appLock.lock() }] : []),
     { label: notificationsPaused ? "Unmute alerts" : "Mute alerts", click: () => { notificationsPaused = !notificationsPaused; notificationsPausedUntil = 0; createTrayMenu(); updateStateIcons(); } },
     { type: "separator" },
@@ -677,7 +683,7 @@ let exitWorkDone = false;
 async function finishBeforeExit() {
   if (exitWorkDone) return;
   exitWorkDone = true;
-  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown(), transcriber.shutdown(), videoEditor.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  await Promise.race([Promise.all([activityTracker.shutdown(), windowTools.restoreAll(), recorder.shutdown(), transcriber.shutdown(), videoEditor.shutdown(), stickyNotes.shutdown()]), new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
 
 async function quitApp() {

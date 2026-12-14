@@ -275,19 +275,31 @@ export type OverlayResult =
 
 export const NOTE_COLORS = ["yellow", "green", "blue", "pink", "purple", "gray"] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
+/** A tag the user puts on notes to sort them: a status ("To do", "Done") or a kind ("Email template"). */
+export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+export type NoteLabel = { id: string; name: string; color: LabelColor };
+/** The notes on the desktop as a whole. */
+export type DesktopNotes = { count: number; hidden: boolean };
 /** A note. `sticky` ones are also shown as small windows on the desktop. */
 export type Note = {
   id: string;
+  /** Optional: without one, the first line of the text stands in. */
+  title: string;
   content: string;
   color: NoteColor;
+  /** Ids of the labels on the note. */
+  labels: string[];
   pinned: boolean;
   sticky: boolean;
   onTop: boolean;
+  /** Rolled up: on the desktop only its title bar shows. */
+  collapsed: boolean;
   createdAtUtc: string;
   updatedAtUtc: string;
   deletedAtUtc: string | null;
 };
-export type NotePatch = Partial<Pick<Note, "content" | "color" | "pinned" | "sticky" | "onTop">>;
+export type NotePatch = Partial<Pick<Note, "title" | "content" | "color" | "labels" | "pinned" | "sticky" | "onTop" | "collapsed">>;
 /** One line of a weekly plan (`date` is that week's Monday) or of a daily plan. Times are HH:mm or "". */
 export type PlanScope = "week" | "day";
 export type PlanItem = {
