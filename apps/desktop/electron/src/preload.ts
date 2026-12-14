@@ -145,7 +145,7 @@ contextBridge.exposeInMainWorld("tt", {
     desktop: () => ipcRenderer.invoke("notes:desktop"),
     setHidden: (hidden: boolean) => ipcRenderer.invoke("notes:setHidden", hidden),
     onDesktop: (handler: (state: unknown) => void) => subscribe("notes:desktop", handler),
-    onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
+    onChange: (handler: (change: { id?: string; collapsed?: boolean }) => void) => subscribe("notes:changed", handler)
   },
   media: {
     get: () => ipcRenderer.invoke("media:get"),

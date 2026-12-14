@@ -8,6 +8,8 @@ import { checklistProgress, labelsOf, noteHead, paperOf } from "@/lib/notes";
 import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
 
 const SAVE_DELAY_MS = 350;
+/** Matches the rule in styles.css that lays a rolled-up note out as its bar alone. */
+const ROLLED = "(max-height: 60px)";
 
 /** One note on the desktop: a small coloured window you can type in. It saves as you type. */
 export function StickyNotePage() {
@@ -23,6 +25,16 @@ export function StickyNotePage() {
   const pending = useRef<{ title?: string; content?: string } | null>(null);
   const timer = useRef<number | null>(null);
   const menuRef = useDismiss(menu, () => setMenu(false));
+  // Whether the note is rolled up is read off the window itself, the same way the layout is,
+  // so the arrow can never say one thing while the window shows another.
+  const [rolled, setRolled] = useState(() => window.matchMedia(ROLLED).matches);
+  useEffect(() => {
+    const media = window.matchMedia(ROLLED);
+    const update = () => setRolled(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   async function flush() {
     if (timer.current) window.clearTimeout(timer.current);
@@ -73,6 +85,13 @@ export function StickyNotePage() {
       // A change without a note id is to the labels themselves.
       if (!change.id) void loadLabels();
       if (change.id && change.id !== id) return;
+      // Rolled up or down by a double-click on the bar: only that changes, and at once.
+      if (typeof change.collapsed === "boolean") {
+        const collapsed = change.collapsed;
+        setNote((current) => (current ? { ...current, collapsed } : current));
+        if (collapsed) setMenu(false);
+        return;
+      }
       void load(pending.current === null && !document.hasFocus());
     });
     const save = () => void flush();
@@ -106,7 +125,7 @@ export function StickyNotePage() {
   function roll() {
     if (!note) return;
     setMenu(false);
-    void patch({ collapsed: !note.collapsed });
+    void patch({ collapsed: !rolled });
   }
   function toggleLabel(labelId: string) {
     if (!note) return;
@@ -145,8 +164,8 @@ export function StickyNotePage() {
   const progress = checklistProgress(content);
   return (
     <div className="note-paper group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper }}>
-      <div className={`note-drag relative flex shrink-0 items-center gap-0.5 px-1 ${note.collapsed ? "h-full" : "h-[34px]"}`} style={{ background: paper.edge }}>
-        <HeaderButton label={note.collapsed ? "Roll down (Ctrl+M)" : "Roll up (Ctrl+M)"} onClick={roll}>{note.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}</HeaderButton>
+      <div className="note-drag note-bar relative flex shrink-0 items-center gap-0.5 px-1" style={{ background: paper.edge }}>
+        <HeaderButton label={rolled ? "Roll down (Ctrl+M)" : "Roll up (Ctrl+M)"} onClick={roll}>{rolled ? <ChevronRight size={15} /> : <ChevronDown size={15} />}</HeaderButton>
         {/* The box is as wide as its text, so the rest of the bar stays free to drag the note by. */}
         <span className="note-no-drag inline-grid min-w-[40px] max-w-[62%] items-center">
           <span className="invisible col-start-1 row-start-1 whitespace-pre px-1 text-[13px] font-semibold" aria-hidden="true">{title || head.title || "Title"}</span>
@@ -166,7 +185,7 @@ export function StickyNotePage() {
         <div className="h-full min-w-0 flex-1" />
         {progress.total > 0 && <span className="shrink-0 px-1 text-[11px] font-semibold tabular-nums text-black/55" title="Checklist">{progress.done}/{progress.total}</span>}
         {note.onTop && <HeaderButton label="Stop keeping on top" active onClick={() => void patch({ onTop: false })}><Pin size={13} /></HeaderButton>}
-        {!note.collapsed && (
+        {!rolled && (
           <div className={`flex items-center gap-0.5 transition-opacity ${menu ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
             <HeaderButton label="New note (Ctrl+N)" onClick={() => void another()}><Plus size={15} /></HeaderButton>
             <span className="contents" data-menu-button><HeaderButton label="More" active={menu} onClick={() => setMenu((open) => !open)}><MoreHorizontal size={15} /></HeaderButton></span>
@@ -175,8 +194,8 @@ export function StickyNotePage() {
         <HeaderButton label="Close (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
         {progress.total > 0 && <span className="pointer-events-none absolute bottom-0 left-0 h-[2px] bg-black/35 transition-[width]" style={{ width: `${(progress.done / progress.total) * 100}%` }} aria-hidden="true" />}
       </div>
-      {menu && !note.collapsed && (
-        <div ref={menuRef} className="absolute left-1 right-1 top-[36px] z-10 ml-auto flex max-h-[calc(100%-40px)] max-w-[236px] flex-col overflow-auto rounded-[10px] border border-black/15 bg-white shadow-lg" role="menu" aria-label="Note">
+      {menu && !rolled && (
+        <div ref={menuRef} className="note-body absolute left-1 right-1 top-[36px] z-10 ml-auto flex max-h-[calc(100%-40px)] max-w-[236px] flex-col overflow-auto rounded-[10px] border border-black/15 bg-white shadow-lg" role="menu" aria-label="Note">
           <div className="flex items-center justify-between gap-1 px-2.5 py-2" role="group" aria-label="Color">
             {NOTE_COLORS.map((color: NoteColor) => (
               <button
@@ -200,12 +219,12 @@ export function StickyNotePage() {
           </div>
         </div>
       )}
-      {mine.length > 0 && !note.collapsed && (
-        <div className="flex shrink-0 flex-wrap gap-1 px-3 pt-1.5">
+      {mine.length > 0 && !rolled && (
+        <div className="note-body flex shrink-0 flex-wrap gap-1 px-3 pt-1.5">
           {mine.map((label) => <LabelChip key={label.id} label={label} small />)}
         </div>
       )}
-      <div className={`min-h-0 flex-1 ${note.collapsed ? "hidden" : ""}`}>
+      <div className="note-body min-h-0 flex-1">
         <RichTextEditor value={note.content} onChange={onType} resetKey={`${id}:${revision}`} label="Note" placeholder="Write a note..." layout="sticky" autoFocus={params.get("focus") === "1"} />
       </div>
     </div>

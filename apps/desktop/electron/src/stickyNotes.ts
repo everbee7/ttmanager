@@ -43,6 +43,8 @@ type Options = {
 const DEFAULT_SIZE = { width: 280, height: 260 };
 const MIN_SIZE = { width: 220, height: 150 };
 const MAX_NEW_SIZE = { width: 900, height: 900 };
+const WM_NCLBUTTONDBLCLK = 0x00a3;
+const HTCAPTION = 2;
 /** A rolled-up note is only its title bar. */
 const BAR_HEIGHT = 34;
 const PAPER: Record<string, string> = { yellow: "#FDF3B4", green: "#D3F2C4", blue: "#CFE6FB", pink: "#FBD3E0", purple: "#E3D7FA", gray: "#E7E9EE" };
@@ -85,6 +87,10 @@ export class StickyNotes {
       return note;
     }));
     ipcMain.handle("notes:update", guard(async (event, id: string, patch: NotePatch) => {
+      // Rolling up or down changes the window at once; saving it follows. Waiting for the
+      // save left the title bar alone in a full-size note for a moment.
+      const rolling = this.windows.get(String(id));
+      if (typeof patch?.collapsed === "boolean" && rolling && !rolling.isDestroyed()) this.roll(String(id), rolling, patch.collapsed);
       const note = await this.unwrap(this.backend<Note>({ type: "note.update", payload: { ...cleanPatch(patch), id: String(id) } }));
       this.sync(note, patch?.sticky === true);
       this.changed(event, note.id);
@@ -275,6 +281,17 @@ export class StickyNotes {
     }
   }
 
+  /** A double-click on a note's bar: roll it up, or back down. */
+  private async toggleRoll(id: string) {
+    const win = this.windows.get(id);
+    if (!win || win.isDestroyed()) return;
+    const collapsed = !this.rolled.has(id);
+    this.roll(id, win, collapsed);
+    win.webContents.send("notes:changed", { id, collapsed });
+    await this.backend({ type: "note.update", payload: { id, collapsed } });
+    this.options.notifyMain({ id });
+  }
+
   /** The place and full size of a note's window, whether it is rolled up or not. */
   private boundsOf(id: string, win: BrowserWindow) {
     const bounds = win.getBounds();
@@ -379,6 +396,13 @@ export class StickyNotes {
     this.windows.set(note.id, win);
     if (note.onTop) win.setAlwaysOnTop(true, "floating");
     if (note.collapsed) this.roll(note.id, win, true);
+    // The bar is the part the note is dragged by, so a double-click on it never reaches the
+    // page: Windows reports it to the window instead (WM_NCLBUTTONDBLCLK on the caption).
+    if (process.platform === "win32") {
+      win.hookWindowMessage(WM_NCLBUTTONDBLCLK, (wParam) => {
+        if (wParam.readUInt32LE(0) === HTCAPTION) void this.toggleRoll(note.id);
+      });
+    }
     this.options.desktopChanged(this.desktop());
     win.once("ready-to-show", () => {
       if (win.isDestroyed() || this.hidden || this.locked) return;

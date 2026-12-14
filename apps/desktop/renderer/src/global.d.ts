@@ -103,10 +103,11 @@ declare global {
         labels: () => Promise<NoteLabel[]>;
         saveLabel: (label: { id?: string; name: string; color?: string }) => Promise<NoteLabel>;
         deleteLabel: (id: string) => Promise<void>;
+        /* onChange below: `collapsed` is set when the note was rolled by a double-click on its bar. */
         desktop: () => Promise<DesktopNotes>;
         setHidden: (hidden: boolean) => Promise<DesktopNotes>;
         onDesktop: (handler: (state: DesktopNotes) => void) => () => void;
-        onChange: (handler: (change: { id?: string }) => void) => () => void;
+        onChange: (handler: (change: { id?: string; collapsed?: boolean }) => void) => () => void;
       };
       media?: {
         get: () => Promise<MediaSettings>;
