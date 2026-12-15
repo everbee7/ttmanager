@@ -186,7 +186,8 @@ contextBridge.exposeInMainWorld("tt", {
     unlock: (pin: string) => ipcRenderer.invoke("lock:unlock", pin),
     setPin: (current: string, next: string) => ipcRenderer.invoke("lock:setPin", current, next),
     removePin: (current: string) => ipcRenderer.invoke("lock:removePin", current),
-    onState: (handler: (state: unknown) => void) => subscribe("lock:state", handler)
+    onState: (handler: (state: unknown) => void) => subscribe("lock:state", handler),
+    onAsk: (handler: () => void) => subscribe("lock:ask", handler)
   },
   veditor: {
     choose: () => ipcRenderer.invoke("ved:choose"),

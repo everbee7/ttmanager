@@ -1,7 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Lock, LockOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { LockState } from "@shared/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { DEFAULT_WINDOW_TOOLS, type LockState } from "@shared/contracts";
+import { getSnapshot } from "@/lib/api";
+import { hotkeyParts } from "@/lib/hotkeys";
 import { toast } from "@/lib/toast";
 
 const OPEN: LockState = { hasPin: false, locked: false, waitMs: 0 };
@@ -101,13 +104,18 @@ function NewPin({ current, onDone }: { current?: string; onDone: () => void }) {
 /** The lock in the top bar: one click locks the app. The first click asks for a PIN to lock it with. */
 export function LockButton({ state }: { state: LockState }) {
   const [open, setOpen] = useState(false);
+  const { data: snapshot } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
+  const hotkey = hotkeyParts((snapshot?.settings.windowTools ?? DEFAULT_WINDOW_TOOLS).hotkeys.lockApp).join("+");
+  const title = hotkey ? `Lock (${hotkey})` : "Lock";
+  // The lock shortcut with no PIN yet: ask for one here.
+  useEffect(() => window.tt?.lock?.onAsk?.(() => setOpen(true)), []);
   const className = "focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-line text-muted hover:border-accent hover:text-ink";
   if (!window.tt?.lock) return null;
-  if (state.hasPin) return <button className={className} aria-label="Lock" title="Lock" onClick={() => void window.tt?.lock?.lock()}><Lock size={16} /></button>;
+  if (state.hasPin) return <button className={className} aria-label="Lock" title={title} onClick={() => void window.tt?.lock?.lock()}><Lock size={16} /></button>;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button className={className} aria-label="Lock" title="Lock"><Lock size={16} /></button>
+        <button className={className} aria-label="Lock" title={title}><Lock size={16} /></button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={6} className="anim-popover z-50 w-[240px] rounded-[12px] border border-line bg-panel p-3 shadow-panel">

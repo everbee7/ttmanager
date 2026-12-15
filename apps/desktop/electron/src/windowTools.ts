@@ -15,7 +15,7 @@ type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: num
 export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void };
 /** Transcription and Windows live captions. Each call resolves with a short message to show, or nothing. */
 export type SpeechTools = { toggleTranscription: () => Promise<string | void>; toggleLiveCaptions: () => Promise<string | void> };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
@@ -257,7 +257,8 @@ export class WindowTools {
       }
       case "lockApp": {
         if (this.tools.locked()) return this.osd.show("note", "TT Manager is locked");
-        if (!this.tools.lock()) return this.osd.show("error", "Set a PIN in TT Manager first");
+        // Nothing to lock with yet: the app opens where a PIN is chosen, and locks once it is set.
+        if (!this.tools.lock()) return this.tools.askPin();
         return this.osd.show("note", "TT Manager locked");
       }
       case "toggleNotes": {
