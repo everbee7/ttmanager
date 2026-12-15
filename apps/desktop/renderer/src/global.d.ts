@@ -151,6 +151,8 @@ declare global {
         setPin: (current: string, next: string) => Promise<string | null>;
         removePin: (current: string) => Promise<string | null>;
         onState: (handler: (state: LockState) => void) => () => void;
+        /** The lock shortcut was pressed with no PIN set. */
+        onAsk: (handler: () => void) => () => void;
       };
       veditor?: {
         choose: () => Promise<VideoFile | null>;
