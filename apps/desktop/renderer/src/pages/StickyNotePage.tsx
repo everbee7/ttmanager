@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Plus, StickyNote, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { NOTE_COLORS, type Note, type NoteColor, type NoteLabel } from "@shared/contracts";
@@ -116,6 +116,10 @@ export function StickyNotePage() {
   async function remove() {
     await flush();
     await window.tt?.notes.remove(id);
+  }
+  async function takeOff() {
+    await flush();
+    await window.tt?.notes.update(id, { sticky: false });
   }
   function roll() {
     if (!note) return;
@@ -238,7 +242,7 @@ export function StickyNotePage() {
             </HeaderButton>
           </span>
         </div>
-        <HeaderButton label="Close (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
+        <HeaderButton label="Hide (Ctrl+W)" onClick={() => void close()}><X size={15} /></HeaderButton>
         {progress.total > 0 && <span className="pointer-events-none absolute bottom-0 left-0 h-[2px] bg-black/35 transition-[width]" style={{ width: `${(progress.done / progress.total) * 100}%` }} aria-hidden="true" />}
       </div>
       {menu && !rolled && (
@@ -263,6 +267,7 @@ export function StickyNotePage() {
             <MenuRow onClick={() => { setMenu(false); setRenaming(true); }}><Pencil size={13} />Rename</MenuRow>
             <MenuRow onClick={() => void patch({ onTop: !note.onTop })}>{note.onTop ? <PinOff size={13} /> : <Pin size={13} />}{note.onTop ? "Stop keeping on top" : "Keep on top"}</MenuRow>
             <MenuRow onClick={() => void openInApp()}><ArrowUpRight size={13} />Open in Notes</MenuRow>
+            <MenuRow onClick={() => void takeOff()}><StickyNote size={13} />Take off desktop</MenuRow>
             <MenuRow onClick={() => void remove()}><Trash2 size={13} />Move to trash</MenuRow>
           </div>
         </div>

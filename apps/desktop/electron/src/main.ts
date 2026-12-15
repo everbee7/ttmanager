@@ -234,6 +234,8 @@ function createWindow(show = true) {
     }
   });
 
+  // Desktop notes stay in view while the app is used: they are not left underneath it.
+  mainWindow.on("focus", () => stickyNotes.raise());
   mainWindow.on("close", (event) => {
     if (!allowQuit) {
       event.preventDefault();

@@ -25,8 +25,8 @@ export type Note = {
 };
 type NotePatch = Partial<Pick<Note, "title" | "content" | "color" | "labels" | "pinned" | "sticky" | "onTop" | "collapsed">>;
 type NoteLabel = { id: string; name: string; color: string };
-/** The notes on the desktop as a whole: how many there are and whether they are put away. */
-export type DesktopNotes = { count: number; hidden: boolean };
+/** The notes on the desktop: how many there are, whether none of them shows, and the ones closed one by one. */
+export type DesktopNotes = { count: number; hidden: boolean; closed: string[] };
 type Options = {
   /** Where the app keeps its own small files. */
   dataDir: () => string;
@@ -63,6 +63,8 @@ export class StickyNotes {
   /** The size the last note was dragged to: the next new note starts with it. */
   private lastSize = { ...DEFAULT_SIZE };
   private hidden = false;
+  /** Notes closed one by one: still desktop notes, only not on screen. */
+  private closed = new Set<string>();
   /** The app is locked: no note is on screen, whatever `hidden` says. */
   private locked = false;
   private quitting = false;
@@ -120,8 +122,11 @@ export class StickyNotes {
       if (await this.discardIfEmpty(String(id))) this.changed(event, String(id));
     }));
     ipcMain.handle("notes:closeSticky", guard(async (event, id: string) => {
-      await this.unstick(String(id));
-      this.changed(event, String(id));
+      if (await this.hideOne(String(id))) this.changed(event, String(id));
+    }));
+    ipcMain.handle("notes:showSticky", guard((_event, id: string) => {
+      if (!this.locked) this.showOne(String(id));
+      return this.desktop();
     }));
     ipcMain.handle("notes:openInApp", guard((_event, id: string) => this.options.openInApp(String(id))));
     ipcMain.handle("notes:labels", guard(() => this.unwrap(this.backend<NoteLabel[]>({ type: "note.labels" }))));
@@ -156,13 +161,21 @@ export class StickyNotes {
     const result = await this.backend<Note[]>({ type: "note.list", payload: {} });
     if (!result.ok) return;
     this.restored = true;
+    const sticky = new Set(result.data.filter((note) => note.sticky).map((note) => note.id));
+    for (const id of [...this.closed]) if (!sticky.has(id)) this.closed.delete(id);
     for (const note of result.data) if (note.sticky) this.open(note, false);
     this.options.desktopChanged(this.desktop());
   }
 
   /** How many notes are on the desktop, and whether they are put away. */
   desktop(): DesktopNotes {
-    return { count: this.windows.size, hidden: this.hidden };
+    return { count: this.windows.size, hidden: this.windows.size > 0 && !this.anyShowing(), closed: [...this.closed].filter((id) => this.windows.has(id)) };
+  }
+
+  /** Puts the notes that are showing above the other windows, without taking the keyboard. */
+  raise() {
+    if (this.locked) return;
+    for (const [id, win] of this.windows) if (!win.isDestroyed() && !this.away(id) && win.isVisible()) win.moveTop();
   }
 
   /** Called when the app quits: a note moved or sized a moment ago still has its place to save. */
@@ -180,16 +193,16 @@ export class StickyNotes {
   /** Hotkey: a new note on the desktop, ready to type in. */
   async newSticky() {
     if (this.locked) throw new Error("TT Manager is locked");
-    if (this.hidden) this.setHidden(false);
     const note = await this.create({ title: "", content: "", labels: [], sticky: true });
     this.options.notifyMain({ id: note.id });
     return note;
   }
 
-  /** Hotkey: hide every desktop note, or bring them back. */
+  /** Hotkey: with a note showing, hide them all; with none showing, bring every one back. */
   toggleAll() {
-    this.setHidden(!this.hidden);
-    return { hidden: this.hidden, count: this.windows.size };
+    const hide = this.anyShowing();
+    this.setHidden(hide);
+    return { hidden: hide, count: this.windows.size };
   }
 
   count() {
@@ -264,6 +277,7 @@ export class StickyNotes {
     const win = this.windows.get(id);
     this.windows.delete(id);
     this.rolled.delete(id);
+    if (this.closed.delete(id)) this.saveState();
     if (win && !win.isDestroyed()) win.destroy();
     this.options.desktopChanged(this.desktop());
   }
@@ -335,8 +349,9 @@ export class StickyNotes {
 
   private loadState() {
     try {
-      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; size?: { width?: unknown; height?: unknown } };
+      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; closed?: unknown; size?: { width?: unknown; height?: unknown } };
       this.hidden = raw.hidden === true;
+      if (Array.isArray(raw.closed)) this.closed = new Set(raw.closed.map(String));
       const width = Number(raw.size?.width);
       const height = Number(raw.size?.height);
       if (width >= MIN_SIZE.width && height >= MIN_SIZE.height) this.lastSize = { width: Math.min(width, MAX_NEW_SIZE.width), height: Math.min(height, MAX_NEW_SIZE.height) };
@@ -348,7 +363,7 @@ export class StickyNotes {
   private saveState() {
     try {
       fs.mkdirSync(this.options.dataDir(), { recursive: true });
-      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, size: this.lastSize }));
+      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, closed: [...this.closed], size: this.lastSize }));
     } catch {
       // It still holds for this run of the app.
     }
@@ -369,21 +384,63 @@ export class StickyNotes {
     return true;
   }
 
+  /** Hides every note, or shows every note: the ones closed one by one come back too. */
   private setHidden(hidden: boolean) {
-    if (this.hidden === hidden) return;
     this.hidden = hidden;
+    if (!hidden) this.closed.clear();
+    this.saveState();
+    this.showOrHide();
+    this.options.desktopChanged(this.desktop());
+  }
+
+  /** A note is not on screen: all are hidden, or this one was closed. */
+  private away(id: string) {
+    return this.hidden || this.closed.has(id);
+  }
+
+  private anyShowing() {
+    for (const id of this.windows.keys()) if (!this.away(id)) return true;
+    return false;
+  }
+
+  /**
+   * The close button of a note: it stays a desktop note and only leaves the screen, until
+   * it is shown again. One that was never written in is thrown away instead.
+   * Returns whether the note changed.
+   */
+  private async hideOne(id: string) {
+    if (await this.discardIfEmpty(id)) return true;
+    const win = this.windows.get(id);
+    if (!win || win.isDestroyed() || this.closed.has(id)) return false;
+    this.closed.add(id);
+    this.saveState();
+    win.hide();
+    this.options.desktopChanged(this.desktop());
+    return false;
+  }
+
+  /** Shows one note again. With all of them hidden, the others stay away. */
+  private showOne(id: string) {
+    if (!this.windows.has(id)) return;
+    if (this.hidden) {
+      this.hidden = false;
+      for (const other of this.windows.keys()) this.closed.add(other);
+    }
+    this.closed.delete(id);
     this.saveState();
     this.showOrHide();
     this.options.desktopChanged(this.desktop());
   }
 
   private showOrHide() {
-    const away = this.hidden || this.locked;
-    for (const win of this.windows.values()) {
+    for (const [id, win] of this.windows) {
       if (win.isDestroyed()) continue;
-      if (away) win.hide();
-      else {
-        win.showInactive();
+      if (this.locked || this.away(id)) {
+        if (win.isVisible()) win.hide();
+      } else {
+        // Shown again, a note comes back on top of the other windows, where it can be seen.
+        if (!win.isVisible()) win.showInactive();
+        win.moveTop();
         win.setContentProtection(this.options.hideFromCapture());
       }
     }
@@ -402,11 +459,21 @@ export class StickyNotes {
   private open(note: Note, focus: boolean) {
     const existing = this.windows.get(note.id);
     if (existing && !existing.isDestroyed()) {
-      if (focus) {
+      if (focus && !this.locked) {
+        this.showOne(note.id);
         existing.show();
         existing.focus();
       }
       return;
+    }
+    // A note stuck on the desktop just now is meant to be seen, even with the others hidden.
+    if (focus) {
+      if (this.hidden) {
+        this.hidden = false;
+        for (const other of this.windows.keys()) this.closed.add(other);
+      }
+      this.closed.delete(note.id);
+      this.saveState();
     }
     // A saved place can be on a screen that is no longer connected.
     const bounds = fitToScreen(note.hasBounds ? { x: note.x, y: note.y, width: note.width, height: note.height } : this.placement());
@@ -429,7 +496,7 @@ export class StickyNotes {
     if (note.collapsed) this.roll(note.id, win, true);
     this.options.desktopChanged(this.desktop());
     win.once("ready-to-show", () => {
-      if (win.isDestroyed() || this.hidden || this.locked) return;
+      if (win.isDestroyed() || this.locked || this.away(note.id)) return;
       if (focus) {
         win.show();
         win.focus();
@@ -457,9 +524,15 @@ export class StickyNotes {
       this.saveState();
     });
     win.on("blur", () => this.dragEnd(note.id));
+    // Closed by the system (Alt+F4): the same as the note's own close button.
+    win.on("close", (event) => {
+      if (this.quitting || this.options.isQuitting() || this.windows.get(note.id) !== win) return;
+      event.preventDefault();
+      void this.hideOne(note.id).then(() => this.options.notifyMain({ id: note.id }));
+    });
     win.on("closed", () => {
       this.dragEnd(note.id);
-      // Closed by the system (Alt+F4) rather than our own button: treat it the same way.
+      // Gone without our doing: the note is no longer on the desktop.
       if (this.windows.get(note.id) !== win) return;
       this.windows.delete(note.id);
       this.rolled.delete(note.id);

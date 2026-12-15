@@ -33,7 +33,7 @@ export function NotesPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<string[]>([]);
   const [labelMenu, setLabelMenu] = useState<"note" | "list" | null>(null);
-  const [desktop, setDesktop] = useState<DesktopNotes>({ count: 0, hidden: false });
+  const [desktop, setDesktop] = useState<DesktopNotes>({ count: 0, hidden: false, closed: [] });
   const menuRef = useDismiss(labelMenu !== null, () => setLabelMenu(null));
   const pending = useRef<{ id: string; change: { title?: string; content?: string } } | null>(null);
   const timer = useRef<number | null>(null);
@@ -310,7 +310,7 @@ export function NotesPage() {
                   <span className="flex items-center gap-1.5">
                     <span className={`min-w-0 flex-1 truncate text-[13px] font-semibold ${title ? "" : "text-muted"}`}>{title || "New note"}</span>
                     {note.pinned && <Pin size={12} className="shrink-0 text-accent" aria-label="Pinned" />}
-                    {note.sticky && <StickyNote size={12} className="shrink-0 text-muted" aria-label="On desktop" />}
+                    {note.sticky && (desktop.hidden || desktop.closed.includes(note.id) ? <EyeOff size={12} className="shrink-0 text-muted" aria-label="On desktop, hidden" /> : <StickyNote size={12} className="shrink-0 text-muted" aria-label="On desktop" />)}
                   </span>
                   {preview && <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted">{preview}</span>}
                   {mine.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{mine.map((label) => <LabelChip key={label.id} label={label} small />)}</span>}
@@ -366,6 +366,7 @@ export function NotesPage() {
                 </div>
                 <span className="ml-3 min-w-0 flex-1 truncate text-[12px] text-muted">Edited {editedLabel(selected.updatedAtUtc).toLowerCase()}</span>
                 <BarButton label={selected.pinned ? "Unpin" : "Pin to top of list"} active={selected.pinned} onClick={() => void patch({ pinned: !selected.pinned })}><Pin size={14} /></BarButton>
+                {selected.sticky && (desktop.hidden || desktop.closed.includes(selected.id)) && <BarButton label="Show on desktop" onClick={() => void bridge.showSticky(selected.id).then(setDesktop).catch(() => undefined)}><Eye size={14} /><span className="text-[12px]">Show</span></BarButton>}
                 <BarButton label={selected.sticky ? "Take off desktop" : "Stick on desktop"} active={selected.sticky} onClick={() => void patch({ sticky: !selected.sticky })}><StickyNote size={14} /><span className="text-[12px]">{selected.sticky ? "On desktop" : "Stick"}</span></BarButton>
                 <BarButton label="Copy text" onClick={() => void navigator.clipboard.writeText(contentToPlain(selected.content)).then(() => setCopied(true))}>{copied ? <Check size={14} /> : <Copy size={14} />}</BarButton>
                 <BarButton label="Move to trash" onClick={() => void remove(selected)}><Trash2 size={14} /></BarButton>

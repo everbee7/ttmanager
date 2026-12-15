@@ -282,7 +282,8 @@ export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal",
 export type LabelColor = (typeof LABEL_COLORS)[number];
 export type NoteLabel = { id: string; name: string; color: LabelColor };
 /** The notes on the desktop as a whole. */
-export type DesktopNotes = { count: number; hidden: boolean };
+/** `hidden`: none of them shows. `closed`: the ones closed one by one. */
+export type DesktopNotes = { count: number; hidden: boolean; closed: string[] };
 /** A note. `sticky` ones are also shown as small windows on the desktop. */
 export type Note = {
   id: string;
