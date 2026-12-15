@@ -99,7 +99,10 @@ declare global {
         purge: (id: string) => Promise<void>;
         emptyTrash: () => Promise<void>;
         discardIfEmpty: (id: string) => Promise<void>;
+        /** Takes a desktop note off the screen. It stays a desktop note. */
         closeSticky: (id: string) => Promise<void>;
+        /** Shows a desktop note that was closed. */
+        showSticky: (id: string) => Promise<DesktopNotes>;
         openInApp: (id: string) => Promise<void>;
         labels: () => Promise<NoteLabel[]>;
         saveLabel: (label: { id?: string; name: string; color?: string }) => Promise<NoteLabel>;

@@ -139,6 +139,7 @@ contextBridge.exposeInMainWorld("tt", {
     emptyTrash: () => ipcRenderer.invoke("notes:emptyTrash"),
     discardIfEmpty: (id: string) => ipcRenderer.invoke("notes:discardIfEmpty", id),
     closeSticky: (id: string) => ipcRenderer.invoke("notes:closeSticky", id),
+    showSticky: (id: string) => ipcRenderer.invoke("notes:showSticky", id),
     openInApp: (id: string) => ipcRenderer.invoke("notes:openInApp", id),
     labels: () => ipcRenderer.invoke("notes:labels"),
     saveLabel: (label: unknown) => ipcRenderer.invoke("notes:saveLabel", label),
