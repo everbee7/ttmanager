@@ -133,6 +133,10 @@ button {
 
 /* A rolled-up note is laid out by the height its window really has, not by what was asked
    for, so the bar and the text can never be out of step with the window. */
+/* The row of labels above the notes list: one line that scrolls sideways, with no bar taking room. */
+/* It fades out at the right edge, which shows that there is more to scroll to. */
+.label-row { scrollbar-width: none; padding: 2px 22px 2px 2px; margin: -2px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+.label-row::-webkit-scrollbar { display: none; }
 .note-bar { height: 40px; }
 @media (max-height: 60px) {
   .note-body { display: none !important; }

@@ -31,7 +31,7 @@ export function NotesPage() {
   const [error, setError] = useState("");
   const [listWidth, setListWidth] = useStoredWidth("tt.notesListWidth", LIST.width, LIST.min, LIST.max);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [filter, setFilter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string[]>([]);
   const [labelMenu, setLabelMenu] = useState<"note" | "list" | null>(null);
   const [desktop, setDesktop] = useState<DesktopNotes>({ count: 0, hidden: false });
   const menuRef = useDismiss(labelMenu !== null, () => setLabelMenu(null));
@@ -45,11 +45,13 @@ export function NotesPage() {
 
   const { data: labels = [] } = useQuery<NoteLabel[]>({ queryKey: ["noteLabels"], queryFn: () => bridge!.labels(), enabled: Boolean(bridge) });
   // A label that was deleted stops filtering the list.
-  const activeFilter = filter && labels.some((label) => label.id === filter) ? filter : null;
+  const activeFilter = useMemo(() => filter.filter((id) => labels.some((label) => label.id === id)), [filter, labels]);
+  const toggleFilter = (id: string) => setFilter((current) => (current.includes(id) ? current.filter((one) => one !== id) : [...current, id]));
 
   const rows = useMemo(() => {
     const withText = notes.map((note) => ({ note, plain: contentToPlain(note.content) }));
-    const labelled = activeFilter && !trash ? withText.filter((row) => row.note.labels.includes(activeFilter)) : withText;
+    // Several labels chosen: a note with any one of them is shown.
+    const labelled = activeFilter.length && !trash ? withText.filter((row) => row.note.labels.some((id) => activeFilter.includes(id))) : withText;
     const found = query.trim() ? labelled.filter((row) => noteMatches(`${row.note.title}\n${row.plain}`, query)) : labelled;
     if (trash) return found;
     const order = sortNotes(found.map((row) => row.note)).map((note) => note.id);
@@ -102,8 +104,8 @@ export function NotesPage() {
       await leave(selectedId);
       if (trash) setTrash(false);
       setQuery("");
-      // Made while looking at one label, the new note gets that label.
-      const note = await act(() => bridge.create({ content: "", labels: activeFilter ? [activeFilter] : [] }));
+      // Made while looking at some labels, the new note gets those labels.
+      const note = await act(() => bridge.create({ content: "", labels: activeFilter }));
       if (note) {
         setFocusEditor(true);
         select(note.id);
@@ -269,16 +271,24 @@ export function NotesPage() {
           </div>
           {!trash && (
             <div className="relative flex items-center gap-1 border-b border-line px-2 py-1.5">
-              <div className="flex min-w-0 flex-1 flex-wrap gap-1" role="group" aria-label="Label">
-                <FilterChip active={!activeFilter} onClick={() => setFilter(null)}>All</FilterChip>
+              <div
+                className="label-row flex min-w-0 flex-1 gap-1 overflow-x-auto"
+                role="group"
+                aria-label="Label"
+                onWheel={(event) => {
+                  // The mouse wheel moves the row sideways.
+                  if (event.deltaY && !event.shiftKey) event.currentTarget.scrollLeft += event.deltaY;
+                }}
+              >
+                <FilterChip active={!activeFilter.length} onClick={() => setFilter([])}>All</FilterChip>
                 {labels.map((label) => (
-                  <FilterChip key={label.id} active={activeFilter === label.id} dot={tintOf(label.color).dot} onClick={() => setFilter(activeFilter === label.id ? null : label.id)}>{label.name}</FilterChip>
+                  <FilterChip key={label.id} active={activeFilter.includes(label.id)} dot={tintOf(label.color).dot} onClick={() => toggleFilter(label.id)}>{label.name}</FilterChip>
                 ))}
               </div>
-              <span data-menu-button className="self-start"><BarButton label="Labels" active={labelMenu === "list"} onClick={() => setLabelMenu(labelMenu === "list" ? null : "list")}><Tag size={13} /></BarButton></span>
+              <span data-menu-button className="shrink-0"><BarButton label="Labels" active={labelMenu === "list"} onClick={() => setLabelMenu(labelMenu === "list" ? null : "list")}><Tag size={13} /></BarButton></span>
               {labelMenu === "list" && (
                 <div ref={menuRef} className="absolute right-2 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line bg-panel shadow-panel">
-                  <LabelMenu labels={labels} chosen={activeFilter ? [activeFilter] : []} onToggle={(id) => setFilter(activeFilter === id ? null : id)} onChanged={() => void refresh()} />
+                  <LabelMenu labels={labels} chosen={activeFilter} onToggle={toggleFilter} onChanged={() => void refresh()} />
                 </div>
               )}
             </div>
@@ -313,7 +323,7 @@ export function NotesPage() {
             })}
             {!rows.length && !isLoading && (
               <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-3 text-[13px] text-muted">
-                {query ? "No matches" : trash ? "Trash is empty" : activeFilter ? "No notes with this label" : "No notes yet"}
+                {query ? "No matches" : trash ? "Trash is empty" : activeFilter.length ? (activeFilter.length > 1 ? "No notes with these labels" : "No notes with this label") : "No notes yet"}
                 {!query && !trash && <button className="focus-ring rounded-[10px] border border-line px-3 py-1.5 text-ink hover:bg-surface" onClick={() => void create()}>New note</button>}
               </div>
             )}
@@ -413,7 +423,7 @@ export function NotesPage() {
 
 function FilterChip({ active, dot, onClick, children }: { active: boolean; dot?: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" className={`focus-ring inline-flex max-w-[140px] items-center gap-1 rounded-full border px-2 text-[11px] leading-[20px] transition ${active ? "border-accent bg-accent/15 font-semibold text-ink" : "border-line text-muted hover:text-ink"}`} aria-pressed={active} onClick={onClick}>
+    <button type="button" className={`focus-ring inline-flex max-w-[160px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] leading-[20px] transition ${active ? "border-accent bg-accent/15 font-semibold text-ink" : "border-line text-muted hover:text-ink"}`} aria-pressed={active} onClick={onClick}>
       {dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} aria-hidden="true" />}
       <span className="truncate">{children}</span>
     </button>
