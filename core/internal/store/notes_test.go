@@ -120,6 +120,14 @@ func TestWindowToolsUpgradeAddsNoteHotkeys(t *testing.T) {
 	if v2.Version != windowToolsVersion || v2.Hotkeys.ToggleNotes != "Ctrl+Alt+H" {
 		t.Fatalf("note hotkeys not added: %+v", v2)
 	}
+	if v2.Hotkeys.LockApp != "Ctrl+Alt+K" {
+		t.Fatalf("lock hotkey not added: %+v", v2)
+	}
+	// Saved by the release before the lock shortcut, with a recording shortcut cleared on purpose.
+	v5 := parseWindowTools(`{"version":5,"enabled":true,"opacityStep":10,"hotkeys":{"pin":"Ctrl+Alt+T","recordScreen":""},"colorFormat":"hex"}`)
+	if v5.Hotkeys.LockApp != "Ctrl+Alt+K" || v5.Hotkeys.RecordScreen != "" {
+		t.Fatalf("version 5 settings: want the lock hotkey added and the cleared one left alone: %+v", v5.Hotkeys)
+	}
 	if v2.Hotkeys.NewNote != "" {
 		t.Fatalf("a default that is already taken must stay unassigned, got %q", v2.Hotkeys.NewNote)
 	}
