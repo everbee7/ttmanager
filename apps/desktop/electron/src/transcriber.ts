@@ -54,12 +54,16 @@ type FileJob = {
   done: (error?: string) => void;
 };
 
-const PANEL = { width: 400, height: 232 };
+const PANEL = { width: 400, height: 228 };
+/** How far the panel stays from the edges of the screen. */
+const PANEL_MARGIN = 12;
 /** The panel leaves this long after the last words. */
 const HIDE_AFTER_MS = { auto: 6_000, manual: 20_000 };
 /** With listening always on, this much silence closes the transcript; the next words open a new one. */
 const SESSION_GAP_MS = 120_000;
 const ENGINE_IDLE_MS = 45_000;
+/** Transcription is in English: no guessing of the language, which was slow and often wrong on short pieces. */
+const LANGUAGE = "en";
 const LIVE_CAPTIONS = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "LiveCaptions.exe");
 
 export class Transcriber {
@@ -89,6 +93,9 @@ export class Transcriber {
   /** The microphone the listening window was last told to use. */
   private sentMic = "";
   private panelStartedAtMs = 0;
+  private panelDrag: NodeJS.Timeout | null = null;
+  /** Where the user dragged the panel to. */
+  private panelPlace: { x: number; y: number } | null = null;
 
   constructor(private deps: Deps) {
     this.lastSettings = deps.settings.get().transcription;
@@ -151,7 +158,8 @@ export class Transcriber {
       else if (action === "hide") {
         this.panelDismissed = true;
         this.hidePanel();
-      }
+      } else if (action === "dragStart") this.panelDragStart();
+      else if (action === "dragEnd") this.panelDragEnd();
     });
   }
 
@@ -204,9 +212,10 @@ export class Transcriber {
     if (!this.wanted && this.state.status !== "error" && this.state.status !== "loading") return;
     this.wanted = false;
     void this.sendCapture();
+    // The panel goes at once: writing down the last words can take a moment.
+    this.hidePanel();
     await this.flush();
     await this.endSession();
-    this.hidePanel();
     this.releaseListener();
     this.setState({ status: "off", error: "" });
     this.restEngine();
@@ -230,7 +239,6 @@ export class Transcriber {
     const next = settings.transcription;
     const last = this.lastSettings;
     this.lastSettings = next;
-    if (next.language !== last.language) this.send({ type: "language", language: next.language });
     if (next.source !== last.source || settings.recorder.micDeviceId !== this.sentMic) void this.sendCapture();
     if (!next.overlay && last.overlay) this.hidePanel();
     if (next.auto !== last.auto) {
@@ -353,7 +361,7 @@ export class Transcriber {
       this.file?.done("Transcription stopped");
       if (this.wanted) void this.fail("Transcription stopped");
     });
-    engine.postMessage({ type: "init", models, language: this.deps.settings.get().transcription.language } satisfies EngineRequest);
+    engine.postMessage({ type: "init", models, language: LANGUAGE } satisfies EngineRequest);
     return ready;
   }
 
@@ -621,21 +629,21 @@ export class Transcriber {
     if (!this.panel || this.panel.isDestroyed()) {
       this.panelReady = false;
       const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      const at = this.panelPlace ?? { x: area.x + area.width - PANEL.width - PANEL_MARGIN, y: Math.round(area.y + area.height / 2 - PANEL.height / 2) };
+      // A plain, solid window: a see-through one that is also kept out of recordings shows
+      // as a black box on some computers, and regions for dragging made its buttons unreliable.
       const panel = this.deps.createWindow({
-        x: area.x + area.width - PANEL.width,
-        y: Math.round(area.y + area.height / 2 - PANEL.height / 2),
+        ...keepOnScreen({ ...at, ...PANEL }),
         ...PANEL,
         show: false,
         frame: false,
-        thickFrame: false,
-        transparent: true,
+        backgroundColor: "#14161b",
         resizable: false,
         minimizable: false,
         maximizable: false,
         fullscreenable: false,
         skipTaskbar: true,
         alwaysOnTop: true,
-        hasShadow: false,
         // Words appearing must never take the keyboard from what the user is doing.
         focusable: false,
         webPreferences: { backgroundThrottling: false }
@@ -643,6 +651,7 @@ export class Transcriber {
       panel.setContentProtection(true);
       panel.setAlwaysOnTop(true, "screen-saver");
       panel.on("closed", () => {
+        this.panelDragEnd();
         if (this.panel !== panel) return;
         this.panel = null;
         this.panelReady = false;
@@ -667,9 +676,48 @@ export class Transcriber {
     this.hideTimer = null;
     if (!this.panelShown) return;
     this.panelShown = false;
+    this.panelDragEnd();
     this.caption({ type: "hide" });
     const panel = this.panel;
-    // The panel slides away first.
-    setTimeout(() => { if (panel && !panel.isDestroyed() && !this.panelShown) panel.hide(); }, 320);
+    if (panel && !panel.isDestroyed()) panel.hide();
   }
+
+  /** The panel is dragged by its bar: the window follows the pointer until the button is let go. */
+  private panelDragStart() {
+    const panel = this.panel;
+    if (!panel || panel.isDestroyed() || this.panelDrag) return;
+    const from = panel.getBounds();
+    const grab = screen.getCursorScreenPoint();
+    const started = Date.now();
+    this.panelDrag = setInterval(() => {
+      if (panel.isDestroyed() || Date.now() - started > 120_000) return this.panelDragEnd();
+      const at = screen.getCursorScreenPoint();
+      const to = { x: from.x + at.x - grab.x, y: from.y + at.y - grab.y };
+      const now = panel.getBounds();
+      if (now.x !== to.x || now.y !== to.y) panel.setBounds({ ...to, ...PANEL });
+    }, 8);
+  }
+
+  private panelDragEnd() {
+    if (!this.panelDrag) return;
+    clearInterval(this.panelDrag);
+    this.panelDrag = null;
+    const panel = this.panel;
+    if (!panel || panel.isDestroyed()) return;
+    // Where it was left is where it opens next time, for as long as the app runs.
+    const kept = keepOnScreen(panel.getBounds());
+    panel.setBounds({ ...kept, ...PANEL });
+    this.panelPlace = { x: kept.x, y: kept.y };
+  }
+}
+
+/** Keeps a window whole on the screen it is mostly on. */
+function keepOnScreen(bounds: Electron.Rectangle): Electron.Rectangle {
+  const area = screen.getDisplayMatching(bounds).workArea;
+  return {
+    width: bounds.width,
+    height: bounds.height,
+    x: Math.round(Math.min(Math.max(bounds.x, area.x), area.x + area.width - bounds.width)),
+    y: Math.round(Math.min(Math.max(bounds.y, area.y), area.y + area.height - bounds.height))
+  };
 }

@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, AudioLines, ChevronDown, ChevronUp, Captions, Copy, Download, FileAudio, Languages, Mic, MonitorSpeaker, PanelRight, Pause, Play, Search, Sparkles, Square, StickyNote, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, AudioLines, ChevronDown, ChevronUp, Captions, Copy, Download, FileAudio, Mic, MonitorSpeaker, PanelRight, Pause, Play, Search, Sparkles, Square, StickyNote, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Transcript, TranscriberState, TranscriptSource } from "@shared/contracts";
 import { getSnapshot } from "@/lib/api";
 import { formatElapsed } from "@/lib/recorderEngine";
-import { findHits, LANGUAGES, languageName, transcriptHtml, transcriptParagraphs, transcriptText, transcriptTitle, wordCount } from "@/lib/transcripts";
+import { findHits, languageName, transcriptHtml, transcriptParagraphs, transcriptText, transcriptTitle, wordCount } from "@/lib/transcripts";
 import { toast } from "@/lib/toast";
 import { DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
 import { HotkeyKeys, useHotkeyStates, useMediaSettings } from "./RecordPage";
@@ -132,12 +132,6 @@ export function TranscriptsPage() {
                 <button key={value} className={`focus-ring flex-1 rounded-[7px] px-2 py-1 text-[12px] transition ${options.source === value ? "bg-accent font-semibold text-surface" : "text-muted hover:text-ink"}`} aria-pressed={options.source === value} onClick={() => update({ transcription: { source: value } })}>{text}</button>
               ))}
             </div>
-          </div>
-          <div className="mt-3">
-            <div className="mb-1.5 flex items-center gap-2 text-[13px]"><Languages size={15} className="text-muted" /> Language</div>
-            <select className="input w-full py-1 text-[13px]" aria-label="Language" value={options.language} onChange={(event) => update({ transcription: { language: event.target.value } })}>
-              {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-            </select>
           </div>
         </section>
       </div>
