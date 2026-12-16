@@ -1,3 +1,4 @@
+import { mutedBadge, mutedIcon } from "./stateIcons";
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, shell } from "electron";
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -343,21 +344,11 @@ function trayImageForState() {
 }
 
 function mutedTrayIcon() {
-  return nativeImage.createFromDataURL(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#374151"/>
-  <rect x="7" y="7" width="18" height="18" rx="5" fill="#111827"/>
-  <path d="M10 16h12" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
-  <path d="M12 11h8v3h-8zM12 18h8v3h-8z" fill="#9ca3af"/>
-</svg>`)}`);
+  return mutedIcon(nativeImage.createFromPath(trayIconPath()));
 }
 
 function mutedOverlayIcon() {
-  return nativeImage.createFromDataURL(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <circle cx="16" cy="16" r="15" fill="#6b7280"/>
-  <path d="M9 16h14" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
-</svg>`)}`);
+  return mutedBadge();
 }
 
 let asideForRecording = false;
