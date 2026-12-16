@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { editedLabel, noteMatches, paperOf, sortNotes, splitNote, trashDaysLeft, checklistProgress, labelsOf, noteHead, tintOf } from "./notes";
+import { editedLabel, noteMatches, paperFromHue, paperOf, toPaper, sortNotes, splitNote, trashDaysLeft, checklistProgress, labelsOf, noteHead, tintOf } from "./notes";
+
+describe("paper colours", () => {
+  it("takes named papers and the user's own colours", () => {
+    expect(paperOf("teal").paper).toBe("#C5EEEA");
+    expect(paperOf("nope").paper).toBe(paperOf("yellow").paper);
+    expect(paperOf("#C8E0FF")).toEqual({ label: "#C8E0FF", paper: "#C8E0FF", edge: "#acc1db" });
+  });
+  it("lightens a dark colour until dark ink reads on it, and leaves a light one alone", () => {
+    expect(toPaper("#ffeecc")).toBe("#ffeecc");
+    const light = toPaper("#102060");
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(light.slice(at, at + 2), 16));
+    expect((0.299 * r + 0.587 * g + 0.114 * b) / 255).toBeGreaterThan(0.73);
+    expect(b).toBeGreaterThan(r);
+    expect(paperFromHue(0)).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
 
 describe("notes", () => {
   it("uses the first line as the title", () => {
@@ -57,6 +73,6 @@ describe("notes", () => {
   });
 
   it("falls back to yellow paper for an unknown colour", () => {
-    expect(paperOf("teal")).toBe(paperOf("yellow"));
+    expect(paperOf("no-such-colour")).toBe(paperOf("yellow"));
   });
 });

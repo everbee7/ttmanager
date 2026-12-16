@@ -1,17 +1,50 @@
-import type { LabelColor, Note, NoteColor, NoteLabel } from "@shared/contracts";
+import type { LabelColor, Note, NoteLabel } from "@shared/contracts";
 
 /** Paper colours. Notes always use dark ink, so these stay light in both themes. */
-export const PAPER: Record<NoteColor, { label: string; paper: string; edge: string }> = {
+export const PAPER: Record<string, { label: string; paper: string; edge: string }> = {
   yellow: { label: "Yellow", paper: "#FDF3B4", edge: "#F2DC6B" },
-  green: { label: "Green", paper: "#D3F2C4", edge: "#A5DB8B" },
-  blue: { label: "Blue", paper: "#CFE6FB", edge: "#97C6F2" },
+  orange: { label: "Orange", paper: "#FFE0B8", edge: "#F7BC7A" },
+  red: { label: "Red", paper: "#FFD2CC", edge: "#F5A196" },
   pink: { label: "Pink", paper: "#FBD3E0", edge: "#F2A3BE" },
   purple: { label: "Purple", paper: "#E3D7FA", edge: "#C2A9F2" },
-  gray: { label: "Gray", paper: "#E7E9EE", edge: "#C3C8D2" }
+  blue: { label: "Blue", paper: "#CFE6FB", edge: "#97C6F2" },
+  teal: { label: "Teal", paper: "#C5EEEA", edge: "#8AD6CF" },
+  green: { label: "Green", paper: "#D3F2C4", edge: "#A5DB8B" },
+  lime: { label: "Lime", paper: "#E6F5B5", edge: "#C4E070" },
+  brown: { label: "Brown", paper: "#EBDCCB", edge: "#D1B594" },
+  gray: { label: "Gray", paper: "#E7E9EE", edge: "#C3C8D2" },
+  white: { label: "White", paper: "#FFFFFF", edge: "#E2E4E9" }
 };
 
+const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+const toHex = (rgb: number[]) => `#${rgb.map((value) => Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, "0")).join("")}`;
+
+/** The paper and bar colour of a note: a named paper, or a colour of the user's own ("#rrggbb"). */
 export function paperOf(color: string) {
-  return PAPER[color as NoteColor] ?? PAPER.yellow;
+  if (/^#[0-9a-f]{6}$/i.test(color)) return { label: color.toUpperCase(), paper: color, edge: toHex(channels(color).map((value) => value * 0.86)) };
+  return PAPER[color] ?? PAPER.yellow;
+}
+
+/**
+ * Makes any colour usable as paper. Notes are written in dark ink, so a dark colour is
+ * lightened, keeping its hue, until the ink reads well on it.
+ */
+export function toPaper(hex: string) {
+  const rgb = channels(hex);
+  const light = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  const floor = 0.74;
+  if (light >= floor) return toHex(rgb);
+  const mix = (floor - light) / (1 - light);
+  return toHex(rgb.map((value) => value + (255 - value) * mix));
+}
+
+/** A soft paper colour of the given hue (0 to 359). */
+export function paperFromHue(hue: number) {
+  const s = 0.8, l = 0.86;
+  const k = (n: number) => (n + hue / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return toHex([f(0) * 255, f(8) * 255, f(4) * 255]);
 }
 
 /** A note's first line is its title; the rest is the preview. Both come from its plain text. */

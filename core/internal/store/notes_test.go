@@ -12,7 +12,7 @@ func TestNotesLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Color != "yellow" || first.Sticky || first.HasBounds || !first.OnTop {
+	if first.Color != "yellow" || first.Sticky || first.HasBounds || first.OnTop {
 		t.Fatalf("unexpected defaults: %+v", first)
 	}
 	time.Sleep(5 * time.Millisecond)
@@ -117,7 +117,7 @@ func TestNotesTrashExpiresAndLimits(t *testing.T) {
 func TestWindowToolsUpgradeAddsNoteHotkeys(t *testing.T) {
 	// Saved by the previous release (version 2), with one screen tool cleared on purpose.
 	v2 := parseWindowTools(`{"version":2,"enabled":true,"opacityStep":10,"hotkeys":{"pin":"Ctrl+Alt+T","colorPick":"","clipHistory":"Ctrl+Alt+N"},"colorFormat":"rgb","hideFromCapture":false,"clipboardHistory":false}`)
-	if v2.Version != windowToolsVersion || v2.Hotkeys.ToggleNotes != "Ctrl+Alt+H" {
+	if v2.Version != windowToolsVersion || v2.Hotkeys.ToggleNotes != "" || v2.Hotkeys.ShowNotes != "Alt+S" || v2.Hotkeys.HideNotes != "Alt+H" {
 		t.Fatalf("note hotkeys not added: %+v", v2)
 	}
 	if v2.Hotkeys.LockApp != "Ctrl+Alt+K" {
@@ -127,6 +127,15 @@ func TestWindowToolsUpgradeAddsNoteHotkeys(t *testing.T) {
 	v5 := parseWindowTools(`{"version":5,"enabled":true,"opacityStep":10,"hotkeys":{"pin":"Ctrl+Alt+T","recordScreen":""},"colorFormat":"hex"}`)
 	if v5.Hotkeys.LockApp != "Ctrl+Alt+K" || v5.Hotkeys.RecordScreen != "" {
 		t.Fatalf("version 5 settings: want the lock hotkey added and the cleared one left alone: %+v", v5.Hotkeys)
+	}
+	// Saved by the release before show and hide got a shortcut each: a toggle the user moved is kept, and a taken key is not given twice.
+	v6 := parseWindowTools(`{"version":6,"enabled":true,"opacityStep":10,"hotkeys":{"toggleNotes":"Ctrl+Alt+Y","pin":"Alt+S"},"colorFormat":"hex"}`)
+	if v6.Hotkeys.ToggleNotes != "Ctrl+Alt+Y" || v6.Hotkeys.ShowNotes != "" || v6.Hotkeys.HideNotes != "Alt+H" {
+		t.Fatalf("version 6 settings: %+v", v6.Hotkeys)
+	}
+	custom, err := testStore(t).CreateNote(NoteInput{Content: "<p>x</p>", Color: "#12abEF"})
+	if err != nil || custom.Color != "#12abEF" || validNoteColor("#12abE") || validNoteColor("#12abEG") || !validNoteColor("teal") {
+		t.Fatalf("custom colour: %+v %v", custom, err)
 	}
 	if v2.Hotkeys.NewNote != "" {
 		t.Fatalf("a default that is already taken must stay unassigned, got %q", v2.Hotkeys.NewNote)
