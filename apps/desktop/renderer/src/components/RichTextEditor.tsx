@@ -4,7 +4,8 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { Bold, Code, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Quote, Redo2, Strikethrough, Underline, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { FindHighlight, findKey, type FindRequest } from "@/components/findHighlight";
 import { contentToHtml } from "@/lib/richText";
 
 type Props = {
@@ -24,9 +25,13 @@ type Props = {
   layout?: "boxed" | "fill" | "sticky";
   /** Put the cursor at the end of the text when the editor appears. */
   autoFocus?: boolean;
+  /** Text to mark in the note, with the match to bring into view. */
+  find?: FindRequest | null;
+  /** How many matches there are, whenever that changes. */
+  onFindCount?: (count: number) => void;
 };
 
-export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact, layout = "boxed", autoFocus }: Props) {
+export function RichTextEditor({ value, onChange, placeholder, resetKey, label, compact, layout = "boxed", autoFocus, find, onFindCount }: Props) {
   // Only reload content when the task changes, not on every keystroke.
   const initial = useMemo(() => contentToHtml(value), [resetKey]);
   // In the fill layouts the padding belongs to the text box, so the whole area is editable.
@@ -39,7 +44,8 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
       }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      Placeholder.configure({ placeholder: placeholder ?? "Write something..." })
+      Placeholder.configure({ placeholder: placeholder ?? "Write something..." }),
+      FindHighlight
     ],
     content: initial,
     editorProps: {
@@ -55,6 +61,30 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.commands.setContent(initial, { emitUpdate: false });
   }, [editor, initial]);
+
+  const findQuery = find?.query ?? "";
+  const findIndex = find?.index ?? 0;
+  const reportCount = useRef(onFindCount);
+  reportCount.current = onFindCount;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(findKey, { query: findQuery, index: findIndex }));
+    if (!findQuery) return;
+    // The match that is current comes into view, in the middle where it is easy to see.
+    const frame = requestAnimationFrame(() => editor.view.dom.querySelector(".find-current")?.scrollIntoView({ block: "center", inline: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [editor, findQuery, findIndex, initial]);
+  useEffect(() => {
+    if (!editor) return;
+    let last = -1;
+    const report = () => {
+      const count = findKey.getState(editor.state)?.count ?? 0;
+      if (count !== last) reportCount.current?.((last = count));
+    };
+    report();
+    editor.on("transaction", report);
+    return () => { editor.off("transaction", report); };
+  }, [editor]);
 
   if (layout !== "boxed") {
     const sticky = layout === "sticky";
