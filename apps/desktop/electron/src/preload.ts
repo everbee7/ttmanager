@@ -153,6 +153,7 @@ contextBridge.exposeInMainWorld("tt", {
     onDesktop: (handler: (state: unknown) => void) => subscribe("notes:desktop", handler),
     dragStart: () => ipcRenderer.invoke("notes:dragStart"),
     dragEnd: () => ipcRenderer.invoke("notes:dragEnd"),
+    front: () => ipcRenderer.invoke("notes:front"),
     onChange: (handler: (change: { id?: string }) => void) => subscribe("notes:changed", handler)
   },
   media: {

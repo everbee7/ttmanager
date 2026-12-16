@@ -71,6 +71,13 @@ export function StickyNotePage() {
   }, [head.title]);
 
   useEffect(() => {
+    // A press anywhere on the note brings it in front of the other notes.
+    const front = () => void window.tt?.notes.front();
+    window.addEventListener("pointerdown", front, true);
+    return () => window.removeEventListener("pointerdown", front, true);
+  }, []);
+
+  useEffect(() => {
     const bridge = window.tt?.notes;
     if (!bridge || !id) return;
     const load = (reset: boolean) => bridge.get(id).then((fresh) => {
