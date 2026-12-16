@@ -117,6 +117,7 @@ declare global {
         deleteLabel: (id: string) => Promise<void>;
         dragStart: () => Promise<void>;
         dragEnd: () => Promise<void>;
+        front: () => Promise<void>;
         desktop: () => Promise<DesktopNotes>;
         setHidden: (hidden: boolean) => Promise<DesktopNotes>;
         onDesktop: (handler: (state: DesktopNotes) => void) => () => void;
