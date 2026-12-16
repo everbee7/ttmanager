@@ -12,7 +12,7 @@ import type { Recorder } from "./recorder";
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
 export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void };
@@ -159,7 +159,7 @@ export class WindowTools {
     // Any hotkey while the screen is frozen for a pick just cancels the pick.
     if (this.tools.overlay.isActive()) return this.tools.overlay.cancel();
     if (this.busy) return;
-    if (this.tools.locked() && (action === "newNote" || action === "toggleNotes" || action === "clipHistory")) return this.osd.show("error", "TT Manager is locked");
+    if (this.tools.locked() && (action === "newNote" || action === "toggleNotes" || action === "showNotes" || action === "hideNotes" || action === "clipHistory")) return this.osd.show("error", "TT Manager is locked");
     this.busy = true;
     try {
       await this.perform(action);
@@ -260,6 +260,12 @@ export class WindowTools {
         // Nothing to lock with yet: the app opens where a PIN is chosen, and locks once it is set.
         if (!this.tools.lock()) return this.tools.askPin();
         return this.osd.show("note", "TT Manager locked");
+      }
+      case "showNotes":
+      case "hideNotes": {
+        const count = action === "showNotes" ? this.tools.notes.showAll() : this.tools.notes.hideAll();
+        if (!count) return this.osd.show("note", "No notes on the desktop");
+        return this.osd.show("note", `${count} note${count === 1 ? "" : "s"} ${action === "showNotes" ? "shown" : "hidden"}`);
       }
       case "toggleNotes": {
         const { hidden, count } = this.tools.notes.toggleAll();

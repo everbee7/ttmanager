@@ -78,7 +78,23 @@ const (
 	defaultNoteColor = "yellow"
 )
 
-var noteColors = map[string]bool{"yellow": true, "green": true, "blue": true, "pink": true, "purple": true, "gray": true}
+var noteColors = map[string]bool{"yellow": true, "orange": true, "red": true, "pink": true, "purple": true, "blue": true, "teal": true, "green": true, "lime": true, "brown": true, "gray": true, "white": true}
+
+// validNoteColor takes the named papers and any colour of the user's own, written "#rrggbb".
+func validNoteColor(color string) bool {
+	if noteColors[color] {
+		return true
+	}
+	if len(color) != 7 || color[0] != '#' {
+		return false
+	}
+	for _, c := range color[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
 
 // NoteLabel is a tag the user puts on notes to sort them: a status such as
 // "To do" or "Done", or a kind such as "Email template". The user makes their own.
@@ -231,7 +247,7 @@ func (s *Store) CreateNote(input NoteInput) (Note, error) {
 		return Note{}, errors.New("the note is too long")
 	}
 	color := input.Color
-	if !noteColors[color] {
+	if !validNoteColor(color) {
 		color = defaultNoteColor
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -240,7 +256,7 @@ func (s *Store) CreateNote(input NoteInput) (Note, error) {
 	if input.Bounds != nil && input.Bounds.Width > 0 && input.Bounds.Height > 0 {
 		hasBounds, x, y, width, height = true, input.Bounds.X, input.Bounds.Y, input.Bounds.Width, input.Bounds.Height
 	}
-	_, err := s.db.Exec(`INSERT INTO notes(id,title,content,color,labels,pinned,sticky,on_top,has_bounds,x,y,width,height,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,0,?,1,?,?,?,?,?,?,?)`,
+	_, err := s.db.Exec(`INSERT INTO notes(id,title,content,color,labels,pinned,sticky,on_top,has_bounds,x,y,width,height,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,0,?,0,?,?,?,?,?,?,?)`,
 		id, cleanTitle(input.Title), input.Content, color, joinLabels(input.Labels), input.Sticky, hasBounds, x, y, width, height, now, now)
 	if err != nil {
 		return Note{}, err
@@ -278,7 +294,7 @@ func (s *Store) UpdateNote(patch NotePatch) (Note, error) {
 		sets = append(sets, "collapsed=?")
 		args = append(args, *patch.Collapsed)
 	}
-	if patch.Color != nil && noteColors[*patch.Color] {
+	if patch.Color != nil && validNoteColor(*patch.Color) {
 		sets = append(sets, "color=?")
 		args = append(args, *patch.Color)
 	}

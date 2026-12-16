@@ -110,14 +110,14 @@ export const AppSettingsSchema = z.object({
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS)
 });
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
 export type ColorFormat = (typeof COLOR_FORMATS)[number];
 
 export const WindowToolsSchema = z.object({
-  version: z.number().int().default(6),
+  version: z.number().int().default(7),
   enabled: z.boolean(),
   opacityStep: z.number().int(),
   hotkeys: z.object({
@@ -141,7 +141,9 @@ export const WindowToolsSchema = z.object({
     recordPause: z.string().default(""),
     transcribe: z.string().default(""),
     liveCaptions: z.string().default(""),
-    lockApp: z.string().default("")
+    lockApp: z.string().default(""),
+    showNotes: z.string().default(""),
+    hideNotes: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -149,15 +151,15 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 6,
+  version: 7,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
     pin: "Ctrl+Alt+T", clickThrough: "Ctrl+Alt+G", opacityUp: "Ctrl+Alt+=", opacityDown: "Ctrl+Alt+-", reset: "Ctrl+Alt+0",
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+A", pinShot: "Ctrl+Alt+F",
-    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "Ctrl+Alt+H", showApp: "Ctrl+Alt+M",
+    colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "", showApp: "Ctrl+Alt+M",
     recordScreen: "Ctrl+Alt+R", recordAudio: "Ctrl+Alt+U", recordPause: "Ctrl+Alt+B", transcribe: "Ctrl+Alt+J", liveCaptions: "Ctrl+Alt+L",
-    lockApp: "Ctrl+Alt+K"
+    lockApp: "Ctrl+Alt+K", showNotes: "Alt+S", hideNotes: "Alt+H"
   },
   colorFormat: "hex",
   hideFromCapture: true,
@@ -275,8 +277,9 @@ export type OverlayResult =
   | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 
-export const NOTE_COLORS = ["yellow", "green", "blue", "pink", "purple", "gray"] as const;
-export type NoteColor = (typeof NOTE_COLORS)[number];
+export const NOTE_COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "teal", "green", "lime", "brown", "gray", "white"] as const;
+/** One of the named papers, or a colour of the user's own written "#rrggbb". */
+export type NoteColor = (typeof NOTE_COLORS)[number] | `#${string}`;
 /** A tag the user puts on notes to sort them: a status ("To do", "Done") or a kind ("Email template"). */
 export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export type LabelColor = (typeof LABEL_COLORS)[number];

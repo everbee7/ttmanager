@@ -103,6 +103,14 @@ declare global {
         closeSticky: (id: string) => Promise<void>;
         /** Shows a desktop note that was closed. */
         showSticky: (id: string) => Promise<DesktopNotes>;
+        /** From a desktop note: opens its menu under the point given, which is inside the note. */
+        openMenu: (anchor: { x: number; y: number }) => Promise<void>;
+        /** From the menu of a note: how tall it is. It is shown at that height. */
+        menuSize: (height: number) => Promise<void>;
+        /** From the menu of a note: closes it. "rename" goes on in the note. */
+        menuDone: (action?: "rename") => Promise<void>;
+        /** In a desktop note: something its menu asked for. */
+        onCommand: (handler: (command: "rename") => void) => () => void;
         openInApp: (id: string) => Promise<void>;
         labels: () => Promise<NoteLabel[]>;
         saveLabel: (label: { id?: string; name: string; color?: string }) => Promise<NoteLabel>;

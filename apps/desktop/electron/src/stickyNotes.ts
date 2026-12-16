@@ -46,7 +46,10 @@ const MAX_NEW_SIZE = { width: 900, height: 900 };
 /** A rolled-up note is only its title bar: the same height as the bar of an open note. */
 const BAR_HEIGHT = 40;
 const DRAG_LIMIT_MS = 120_000;
-const PAPER: Record<string, string> = { yellow: "#FDF3B4", green: "#D3F2C4", blue: "#CFE6FB", pink: "#FBD3E0", purple: "#E3D7FA", gray: "#E7E9EE" };
+const PAPER: Record<string, string> = { yellow: "#FDF3B4", orange: "#FFE0B8", red: "#FFD2CC", pink: "#FBD3E0", purple: "#E3D7FA", blue: "#CFE6FB", teal: "#C5EEEA", green: "#D3F2C4", lime: "#E6F5B5", brown: "#EBDCCB", gray: "#E7E9EE", white: "#FFFFFF" };
+/** The paper of a note: a named one, or a colour of the user's own. */
+const paperColor = (color: string) => (/^#[0-9a-f]{6}$/i.test(color) ? color : PAPER[color] ?? PAPER.yellow);
+const MENU_WIDTH = 248;
 
 /**
  * Notes, and the ones stuck on the desktop as small windows.
@@ -69,6 +72,10 @@ export class StickyNotes {
   private locked = false;
   private quitting = false;
   private restored = false;
+  /** The menu of a note: a small window of its own, so it fits whatever size the note has. */
+  private menu: { id: string; win: BrowserWindow; /** Where it goes under the button, and where its foot goes when it has to open upwards. */ below: number; above: number } | null = null;
+  private menuClosed = { id: "", at: 0 };
+  private saving = new Map<string, Promise<void>>();
 
   constructor(
     private backend: Backend,
@@ -76,7 +83,7 @@ export class StickyNotes {
     private options: Options
   ) {
     const guard = <A extends unknown[], R>(handler: (event: IpcMainInvokeEvent, ...args: A) => R) => (event: IpcMainInvokeEvent, ...args: A) => {
-      if (!this.options.isMain(event) && !this.noteOf(event)) throw new Error("not allowed");
+      if (!this.options.isMain(event) && !this.noteOf(event) && !this.fromMenu(event)) throw new Error("not allowed");
       return handler(event, ...args);
     };
     ipcMain.handle("notes:list", guard((_event, trashed: boolean) => this.unwrap(this.backend<Note[]>({ type: "note.list", payload: { trashed: Boolean(trashed) } }))));
@@ -94,7 +101,7 @@ export class StickyNotes {
       // save left the title bar alone in a full-size note for a moment.
       const rolling = this.windows.get(String(id));
       if (typeof patch?.collapsed === "boolean" && rolling && !rolling.isDestroyed()) this.roll(String(id), rolling, patch.collapsed);
-      const note = await this.unwrap(this.backend<Note>({ type: "note.update", payload: { ...cleanPatch(patch), id: String(id) } }));
+      const note = await this.inOrder(String(id), () => this.unwrap(this.backend<Note>({ type: "note.update", payload: { ...cleanPatch(patch), id: String(id) } })));
       this.sync(note, patch?.sticky === true);
       this.changed(event, note.id);
       return note;
@@ -147,6 +154,23 @@ export class StickyNotes {
       const id = this.noteOf(event);
       if (id) this.dragEnd(id);
     }));
+    ipcMain.handle("notes:openMenu", guard((event, anchor: { x?: number; y?: number }) => {
+      const id = this.noteOf(event);
+      if (id) this.openMenu(id, Number(anchor?.x) || 0, Number(anchor?.y) || 0);
+    }));
+    ipcMain.handle("notes:menuSize", guard((event, height: number) => {
+      if (this.fromMenu(event)) this.sizeMenu(Number(height) || 0);
+    }));
+    ipcMain.handle("notes:menuDone", guard((event, action?: string) => {
+      if (!this.fromMenu(event) || !this.menu) return;
+      const note = this.windows.get(this.menu.id);
+      this.closeMenu();
+      // What is left to do happens in the note itself.
+      if (action === "rename" && note && !note.isDestroyed()) {
+        note.focus();
+        note.webContents.send("notes:command", "rename");
+      }
+    }));
     ipcMain.handle("notes:desktop", guard(() => this.desktop()));
     ipcMain.handle("notes:setHidden", guard((_event, hidden: boolean) => {
       if (!this.locked) this.setHidden(Boolean(hidden));
@@ -172,10 +196,16 @@ export class StickyNotes {
     return { count: this.windows.size, hidden: this.windows.size > 0 && !this.anyShowing(), closed: [...this.closed].filter((id) => this.windows.has(id)) };
   }
 
-  /** Puts the notes that are showing above the other windows, without taking the keyboard. */
-  raise() {
-    if (this.locked) return;
-    for (const [id, win] of this.windows) if (!win.isDestroyed() && !this.away(id) && win.isVisible()) win.moveTop();
+  /** Shortcut: every note back on the desktop, above the other windows. Returns how many there are. */
+  showAll() {
+    this.setHidden(false);
+    return this.windows.size;
+  }
+
+  /** Shortcut: every note off the screen. */
+  hideAll() {
+    this.setHidden(true);
+    return this.windows.size;
   }
 
   /** Called when the app quits: a note moved or sized a moment ago still has its place to save. */
@@ -213,6 +243,7 @@ export class StickyNotes {
   setLocked(locked: boolean) {
     if (this.locked === locked) return;
     this.locked = locked;
+    if (locked) this.closeMenu();
     this.showOrHide();
   }
 
@@ -225,6 +256,20 @@ export class StickyNotes {
     for (const timer of this.boundsTimers.values()) clearTimeout(timer);
     for (const win of this.windows.values()) if (!win.isDestroyed()) win.destroy();
     this.windows.clear();
+  }
+
+  /**
+   * Changes to one note are saved one after the other, in the order they were made. The
+   * service now and then takes seconds over one; a later change must not land before it.
+   */
+  private inOrder<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.saving.get(id) ?? Promise.resolve()).then(work, work);
+    const settled = run.then(() => undefined, () => undefined);
+    this.saving.set(id, settled);
+    void settled.then(() => {
+      if (this.saving.get(id) === settled) this.saving.delete(id);
+    });
+    return run;
   }
 
   private async unwrap<T>(pending: Promise<ApiResponse<T>>) {
@@ -260,7 +305,7 @@ export class StickyNotes {
         if (stuckNow) this.open(note, true);
       } else {
         win.setAlwaysOnTop(note.onTop, "floating");
-        win.setBackgroundColor(PAPER[note.color] ?? PAPER.yellow);
+        win.setBackgroundColor(paperColor(note.color));
         this.roll(note.id, win, note.collapsed);
       }
     } else if (win) {
@@ -275,6 +320,7 @@ export class StickyNotes {
 
   private close(id: string) {
     const win = this.windows.get(id);
+    if (this.menu?.id === id) this.closeMenu();
     this.windows.delete(id);
     this.rolled.delete(id);
     if (this.closed.delete(id)) this.saveState();
@@ -412,6 +458,7 @@ export class StickyNotes {
     if (await this.discardIfEmpty(id)) return true;
     const win = this.windows.get(id);
     if (!win || win.isDestroyed() || this.closed.has(id)) return false;
+    if (this.menu?.id === id) this.closeMenu();
     this.closed.add(id);
     this.saveState();
     win.hide();
@@ -440,10 +487,70 @@ export class StickyNotes {
       } else {
         // Shown again, a note comes back on top of the other windows, where it can be seen.
         if (!win.isVisible()) win.showInactive();
-        win.moveTop();
+        bringUp(win);
         win.setContentProtection(this.options.hideFromCapture());
       }
     }
+  }
+
+  private fromMenu(event: IpcMainInvokeEvent) {
+    return Boolean(this.menu && !this.menu.win.isDestroyed() && this.menu.win.webContents.id === event.sender.id);
+  }
+
+  /** Opens the menu of a note under its button. `right` and `top` are where the button ends, inside the note. */
+  private openMenu(id: string, right: number, top: number) {
+    const note = this.windows.get(id);
+    if (!note || note.isDestroyed() || this.locked) return;
+    // The button pressed again while its menu is open: the press already closed it.
+    if (this.menu?.id === id || (this.menuClosed.id === id && Date.now() - this.menuClosed.at < 300)) return this.closeMenu();
+    this.closeMenu();
+    const from = note.getBounds();
+    const win = this.createWindow({
+      ...fitMenu({ x: from.x + right - MENU_WIDTH, y: from.y + top + 4, width: MENU_WIDTH, height: 360 }),
+      show: false,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      backgroundColor: "#ffffff"
+    }, `/note-menu?id=${encodeURIComponent(id)}`);
+    win.setAlwaysOnTop(true, "pop-up-menu");
+    this.menu = { id, win, below: from.y + top + 4, above: from.y - 4 };
+    win.on("blur", () => {
+      if (this.menu?.win === win) this.closeMenu();
+    });
+    win.on("closed", () => {
+      if (this.menu?.win === win) this.menu = null;
+    });
+  }
+
+  /** The menu says how tall it is once it is drawn; it is shown then, at that size. */
+  private sizeMenu(height: number) {
+    const win = this.menu?.win;
+    if (!win || win.isDestroyed() || height < 40) return;
+    const at = win.getBounds();
+    const area = screen.getDisplayMatching(at).workArea;
+    const tall = Math.min(Math.ceil(height), area.height);
+    const { below, above } = this.menu!;
+    // No room under the note: the menu opens above it instead of covering it.
+    const y = below + tall > area.y + area.height && above - tall >= area.y ? above - tall : below;
+    win.setBounds(fitMenu({ x: at.x, y, width: MENU_WIDTH, height: tall }));
+    if (!win.isVisible()) {
+      win.show();
+      win.focus();
+      win.setContentProtection(this.options.hideFromCapture());
+    }
+  }
+
+  private closeMenu() {
+    const menu = this.menu;
+    if (!menu) return;
+    this.menu = null;
+    this.menuClosed = { id: menu.id, at: Date.now() };
+    if (!menu.win.isDestroyed()) menu.win.destroy();
   }
 
   /** Where a new desktop note goes: beside the note it came from, or near the pointer, stepping so notes don't stack exactly. */
@@ -489,7 +596,7 @@ export class StickyNotes {
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: note.onTop,
-      backgroundColor: PAPER[note.color] ?? PAPER.yellow
+      backgroundColor: paperColor(note.color)
     }, `/note?id=${encodeURIComponent(note.id)}${focus ? "&focus=1" : ""}`);
     this.windows.set(note.id, win);
     if (note.onTop) win.setAlwaysOnTop(true, "floating");
@@ -524,6 +631,10 @@ export class StickyNotes {
       this.saveState();
     });
     win.on("blur", () => this.dragEnd(note.id));
+    // The note that is clicked comes in front of the other notes.
+    win.on("focus", () => {
+      if (!win.isDestroyed()) win.moveTop();
+    });
     // Closed by the system (Alt+F4): the same as the note's own close button.
     win.on("close", (event) => {
       if (this.quitting || this.options.isQuitting() || this.windows.get(note.id) !== win) return;
@@ -558,6 +669,29 @@ function cleanPatch(patch: NotePatch): NotePatch {
 
 function isEmpty(content: string) {
   return content.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() === "";
+}
+
+/**
+ * Brings a window in front of the others without giving it the keyboard. Windows only lets
+ * the program in use reorder plain windows, so a note that is not kept on top is put on top
+ * for an instant and let go again: it stays in front, and other windows can cover it later.
+ */
+function bringUp(win: BrowserWindow) {
+  if (win.isAlwaysOnTop()) return win.moveTop();
+  win.setAlwaysOnTop(true, "floating");
+  win.setAlwaysOnTop(false);
+}
+
+/** Keeps the menu on the screen it opens on; it has no smallest size of its own. */
+function fitMenu(bounds: Rectangle): Rectangle {
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const height = Math.min(bounds.height, area.height);
+  return {
+    width: bounds.width,
+    height,
+    x: Math.round(Math.min(Math.max(bounds.x, area.x), area.x + area.width - bounds.width)),
+    y: Math.round(Math.min(Math.max(bounds.y, area.y), area.y + area.height - height))
+  };
 }
 
 /** Keeps a window inside the work area of the nearest screen. */

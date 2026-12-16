@@ -26,6 +26,7 @@ import { ListenerPage } from "./pages/ListenerPage";
 import { CaptionsPage } from "./pages/CaptionsPage";
 import { NotesPage } from "./pages/NotesPage";
 import { StickyNotePage } from "./pages/StickyNotePage";
+import { NoteMenuPage } from "./pages/NoteMenuPage";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -72,6 +73,7 @@ const router = createHashRouter([
   { path: "/sticker", element: <StickerPage /> },
   { path: "/clips", element: <ClipsPage /> },
   { path: "/note", element: <StickyNotePage /> },
+  { path: "/note-menu", element: <NoteMenuPage /> },
   { path: "/recbar", element: <RecorderBarPage /> },
   { path: "/listener", element: <ListenerPage /> },
   { path: "/captions", element: <CaptionsPage /> }

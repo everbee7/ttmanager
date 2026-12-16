@@ -30,6 +30,8 @@ type WindowHotkeys struct {
 	Transcribe   string `json:"transcribe"`
 	LiveCaptions string `json:"liveCaptions"`
 	LockApp      string `json:"lockApp"`
+	ShowNotes    string `json:"showNotes"`
+	HideNotes    string `json:"hideNotes"`
 }
 
 // WindowTools configures the global shortcuts for window and screen tools.
@@ -48,7 +50,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 6
+const windowToolsVersion = 7
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -73,7 +75,9 @@ func defaultWindowTools() WindowTools {
 			ColorPick:    "Ctrl+Alt+I",
 			ClipHistory:  "Ctrl+Alt+V",
 			NewNote:      "Ctrl+Alt+N",
-			ToggleNotes:  "Ctrl+Alt+H",
+			ToggleNotes:  "",
+			ShowNotes:    "Alt+S",
+			HideNotes:    "Alt+H",
 			ShowApp:      "Ctrl+Alt+M",
 			RecordScreen: "Ctrl+Alt+R",
 			RecordAudio:  "Ctrl+Alt+U",
@@ -104,7 +108,7 @@ func parseWindowTools(raw string) WindowTools {
 }
 
 func (h *WindowHotkeys) all() []*string {
-	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions, &h.LockApp}
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions, &h.LockApp, &h.ShowNotes, &h.HideNotes}
 }
 
 // upgradeWindowTools gives tools added after the settings were saved their
@@ -138,7 +142,7 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 	if tools.Version < 3 {
 		// Sticky notes.
 		fill(&tools.Hotkeys.NewNote, defaults.Hotkeys.NewNote)
-		fill(&tools.Hotkeys.ToggleNotes, defaults.Hotkeys.ToggleNotes)
+		fill(&tools.Hotkeys.ToggleNotes, "Ctrl+Alt+H")
 	}
 	if tools.Version < 4 {
 		// Bring the app to the front.
@@ -152,8 +156,17 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 		fill(&tools.Hotkeys.Transcribe, defaults.Hotkeys.Transcribe)
 		fill(&tools.Hotkeys.LiveCaptions, defaults.Hotkeys.LiveCaptions)
 	}
-	// Version 6: lock the app.
-	fill(&tools.Hotkeys.LockApp, defaults.Hotkeys.LockApp)
+	if tools.Version < 6 {
+		// Lock the app.
+		fill(&tools.Hotkeys.LockApp, defaults.Hotkeys.LockApp)
+	}
+	// Version 7: showing and hiding the desktop notes get a shortcut each, in place of the
+	// one that did both. One the user moved elsewhere is theirs and stays.
+	if tools.Hotkeys.ToggleNotes == "Ctrl+Alt+H" {
+		tools.Hotkeys.ToggleNotes = ""
+	}
+	fill(&tools.Hotkeys.ShowNotes, defaults.Hotkeys.ShowNotes)
+	fill(&tools.Hotkeys.HideNotes, defaults.Hotkeys.HideNotes)
 	tools.Version = windowToolsVersion
 	return tools
 }

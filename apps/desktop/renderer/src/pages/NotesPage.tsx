@@ -1,13 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Eye, EyeOff, ListChecks, Pin, Plus, RotateCcw, Search, StickyNote, Tag, Trash2, Undo2, X } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowUpToLine, Check, Copy, Eye, EyeOff, ListChecks, Pin, Plus, RotateCcw, Search, StickyNote, Tag, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DEFAULT_WINDOW_TOOLS, NOTE_COLORS, type DesktopNotes, type Note, type NoteLabel, type NotePatch } from "@shared/contracts";
+import { DEFAULT_WINDOW_TOOLS, type DesktopNotes, type Note, type NoteLabel, type NotePatch } from "@shared/contracts";
+import { FindBar, NO_FIND, stepFind, type FindState } from "@/components/FindBar";
+import { NoteColorPicker } from "@/components/NoteColors";
 import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
 import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
 import { RichTextEditor, RichTextView } from "@/components/RichTextEditor";
 import { DesktopOnlyNotice, PageHeader } from "@/components/ui";
 import { getSnapshot } from "@/lib/api";
+import { findLines } from "@/lib/find";
 import { hotkeyParts } from "@/lib/hotkeys";
 import { checklistProgress, editedLabel, labelsOf, noteHead, noteMatches, paperOf, sortNotes, tintOf, trashDaysLeft } from "@/lib/notes";
 import { contentToPlain, normalizeEditorHtml } from "@/lib/richText";
@@ -31,6 +35,11 @@ export function NotesPage() {
   const [error, setError] = useState("");
   const [listWidth, setListWidth] = useStoredWidth("tt.notesListWidth", LIST.width, LIST.min, LIST.max);
   const searchRef = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLElement>(null);
+  // Find in the open note. A search of the list carries over, so its matches are marked in the note too.
+  const [find, setFind] = useState<FindState>(NO_FIND);
+  const [findCount, setFindCount] = useState(0);
+  const [fromSearch, setFromSearch] = useState(false);
   const [filter, setFilter] = useState<string[]>([]);
   const [labelMenu, setLabelMenu] = useState<"note" | "list" | null>(null);
   const [desktop, setDesktop] = useState<DesktopNotes>({ count: 0, hidden: false, closed: [] });
@@ -52,7 +61,9 @@ export function NotesPage() {
     const withText = notes.map((note) => ({ note, plain: contentToPlain(note.content) }));
     // Several labels chosen: a note with any one of them is shown.
     const labelled = activeFilter.length && !trash ? withText.filter((row) => row.note.labels.some((id) => activeFilter.includes(id))) : withText;
-    const found = query.trim() ? labelled.filter((row) => noteMatches(`${row.note.title}\n${row.plain}`, query)) : labelled;
+    const matching = query.trim() ? labelled.filter((row) => noteMatches(`${row.note.title}\n${row.plain}`, query)) : labelled;
+    // With a search, each note shows the lines that match, and how many matches it has.
+    const found = matching.map((row) => ({ ...row, hits: query.trim() ? findLines(row.plain, query, 3) : null }));
     if (trash) return found;
     const order = sortNotes(found.map((row) => row.note)).map((note) => note.id);
     return [...found].sort((a, b) => order.indexOf(a.note.id) - order.indexOf(b.note.id));
@@ -89,13 +100,30 @@ export function NotesPage() {
     if (id && !trash) await bridge?.discardIfEmpty(id).catch(() => undefined);
   }
 
-  async function open(id: string) {
+  async function open(id: string, match = 0) {
+    // Opened from a search: the note shows its matches, on the one that was clicked.
+    if (query.trim() && !trash) {
+      setFromSearch(true);
+      setFind((state) => ({ open: true, query, index: match, focusKey: state.focusKey }));
+    } else if (id !== selectedId) {
+      setFind(NO_FIND);
+    }
     if (id === selectedId) return;
     await leave(selectedId);
     setFocusEditor(false);
     select(id);
     void refresh();
   }
+  // The search changed while a note is open: its marks follow, and go when the search is cleared.
+  useEffect(() => {
+    if (query.trim() && selectedId && !trash) {
+      setFromSearch(true);
+      setFind((state) => ({ open: true, query, index: 0, focusKey: state.focusKey }));
+    } else if (fromSearch) {
+      setFromSearch(false);
+      setFind(NO_FIND);
+    }
+  }, [query]);
 
   async function create() {
     if (!bridge || creating.current) return;
@@ -209,6 +237,12 @@ export function NotesPage() {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
+        // In a note, Ctrl+F finds in that note; anywhere else it searches all notes.
+        if (noteRef.current?.contains(document.activeElement) && !searchRef.current?.contains(document.activeElement)) {
+          setFromSearch(false);
+          setFind((state) => ({ ...state, open: true, focusKey: state.focusKey + 1 }));
+          return;
+        }
         searchRef.current?.focus();
         searchRef.current?.select();
       }
@@ -294,7 +328,7 @@ export function NotesPage() {
             </div>
           )}
           <div className="scroll-smooth-ui min-h-0 flex-1 overflow-auto p-2">
-            {rows.map(({ note, plain }) => {
+            {rows.map(({ note, plain, hits }) => {
               const { title, preview } = noteHead(note.title, plain);
               const progress = checklistProgress(note.content);
               const mine = labelsOf(note.labels, labels);
@@ -312,11 +346,26 @@ export function NotesPage() {
                     {note.pinned && <Pin size={12} className="shrink-0 text-accent" aria-label="Pinned" />}
                     {note.sticky && (desktop.hidden || desktop.closed.includes(note.id) ? <EyeOff size={12} className="shrink-0 text-muted" aria-label="On desktop, hidden" /> : <StickyNote size={12} className="shrink-0 text-muted" aria-label="On desktop" />)}
                   </span>
-                  {preview && <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted">{preview}</span>}
+                  {hits && hits.count > 0 ? (
+                    <span className="mt-1 block space-y-0.5">
+                      {hits.lines.map((line) => (
+                        <span
+                          key={line.index}
+                          role="link"
+                          className="block truncate rounded-[6px] px-1.5 py-0.5 text-[12px] text-muted hover:bg-accent/15 hover:text-ink"
+                          title="Go to this line"
+                          onClick={(event) => { event.stopPropagation(); void open(note.id, line.index); }}
+                        >
+                          {line.before}<mark className="find-hit rounded-[2px] px-px text-ink">{line.match}</mark>{line.after}
+                        </span>
+                      ))}
+                    </span>
+                  ) : preview && <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted">{preview}</span>}
                   {mine.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{mine.map((label) => <LabelChip key={label.id} label={label} small />)}</span>}
                   <span className="mt-1 flex items-center gap-2 text-[11px] text-muted/80">
                     {trash ? `${trashDaysLeft(note.deletedAtUtc)} days left` : editedLabel(note.updatedAtUtc)}
                     {progress.total > 0 && <span className={`inline-flex items-center gap-1 tabular-nums ${progress.done === progress.total ? "text-accent" : ""}`}><ListChecks size={12} />{progress.done}/{progress.total}</span>}
+                    {hits && hits.count > 0 && <span className="ml-auto rounded-full bg-accent/15 px-1.5 tabular-nums text-accent">{hits.count} {hits.count === 1 ? "match" : "matches"}</span>}
                   </span>
                 </button>
               );
@@ -347,25 +396,26 @@ export function NotesPage() {
           )}
         </section>
 
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
+        <section ref={noteRef} className="flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
           {selected && !trash && (
             <>
               <div className="flex items-center gap-1 border-b border-line px-3 py-2">
-                <div className="flex items-center gap-1.5" role="group" aria-label="Color">
-                  {NOTE_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      className={`focus-ring h-[18px] w-[18px] rounded-full border transition hover:scale-110 ${selected.color === color ? "border-ink ring-2 ring-accent/60" : "border-black/20"}`}
-                      style={{ background: paperOf(color).paper }}
-                      title={paperOf(color).label}
-                      aria-label={paperOf(color).label}
-                      aria-pressed={selected.color === color}
-                      onClick={() => void patch({ color })}
-                    />
-                  ))}
-                </div>
+                <Popover.Root>
+                  <Popover.Trigger asChild>
+                    <button type="button" className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[12px] text-muted hover:bg-surface hover:text-ink" title="Color" aria-label="Color">
+                      <span className="h-[18px] w-[18px] rounded-full border border-black/25" style={{ background: paper.paper }} />
+                      {paper.label.startsWith("#") ? "Color" : paper.label}
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content align="start" sideOffset={6} className="anim-popover note-paper z-50 w-[248px] rounded-[12px] border border-black/20 bg-white shadow-panel">
+                      <NoteColorPicker value={selected.color} onPick={(color) => void patch({ color: color as Note["color"] })} />
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
                 <span className="ml-3 min-w-0 flex-1 truncate text-[12px] text-muted">Edited {editedLabel(selected.updatedAtUtc).toLowerCase()}</span>
                 <BarButton label={selected.pinned ? "Unpin" : "Pin to top of list"} active={selected.pinned} onClick={() => void patch({ pinned: !selected.pinned })}><Pin size={14} /></BarButton>
+                {selected.sticky && <BarButton label={selected.onTop ? "Stop keeping on top of other windows" : "Keep on top of other windows"} active={selected.onTop} onClick={() => void patch({ onTop: !selected.onTop })}><ArrowUpToLine size={14} /></BarButton>}
                 {selected.sticky && (desktop.hidden || desktop.closed.includes(selected.id)) && <BarButton label="Show on desktop" onClick={() => void bridge.showSticky(selected.id).then(setDesktop).catch(() => undefined)}><Eye size={14} /><span className="text-[12px]">Show</span></BarButton>}
                 <BarButton label={selected.sticky ? "Take off desktop" : "Stick on desktop"} active={selected.sticky} onClick={() => void patch({ sticky: !selected.sticky })}><StickyNote size={14} /><span className="text-[12px]">{selected.sticky ? "On desktop" : "Stick"}</span></BarButton>
                 <BarButton label="Copy text" onClick={() => void navigator.clipboard.writeText(contentToPlain(selected.content)).then(() => setCopied(true))}>{copied ? <Check size={14} /> : <Copy size={14} />}</BarButton>
@@ -394,8 +444,9 @@ export function NotesPage() {
                   </div>
                 )}
               </div>
+              {find.open && <FindBar query={find.query} index={findCount ? find.index % findCount : 0} count={findCount} focusKey={find.focusKey || undefined} onQuery={(next) => { setFromSearch(false); setFind((state) => ({ ...state, query: next, index: 0 })); }} onStep={(by) => setFind((state) => stepFind(state, by, findCount))} onClose={() => { setFromSearch(false); setFind(NO_FIND); }} />}
               <div className="min-h-0 flex-1">
-                <RichTextEditor key={selected.id} value={selected.content} onChange={onType} resetKey={`${selected.id}:${revision}`} label="Note" placeholder="Write a note..." layout="fill" autoFocus={focusEditor} />
+                <RichTextEditor key={selected.id} value={selected.content} onChange={onType} resetKey={`${selected.id}:${revision}`} label="Note" placeholder="Write a note..." layout="fill" autoFocus={focusEditor} find={find.open ? find : null} onFindCount={setFindCount} />
               </div>
             </>
           )}

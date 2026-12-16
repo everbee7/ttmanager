@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
+import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, Eye, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
@@ -20,6 +20,8 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   colorPick: { label: "Pick color", icon: Pipette },
   clipHistory: { label: "Clipboard history", icon: ClipboardList },
   newNote: { label: "New sticky note", icon: StickyNote },
+  showNotes: { label: "Show sticky notes", icon: Eye },
+  hideNotes: { label: "Hide sticky notes", icon: EyeOff },
   toggleNotes: { label: "Hide or show sticky notes", icon: EyeOff },
   showApp: { label: "Open TT Manager", icon: AppWindow },
   lockApp: { label: "Lock TT Manager", icon: Lock },
@@ -30,7 +32,7 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   liveCaptions: { label: "Windows live captions", icon: Captions }
 };
 const WINDOW_GROUP: WindowAction[] = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot"];
-const SCREEN_GROUP: WindowAction[] = ["showApp", "lockApp", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes"];
+const SCREEN_GROUP: WindowAction[] = ["showApp", "lockApp", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "showNotes", "hideNotes", "toggleNotes"];
 const MEDIA_GROUP: WindowAction[] = ["recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"];
 const STEPS = [5, 10, 20, 25];
 
