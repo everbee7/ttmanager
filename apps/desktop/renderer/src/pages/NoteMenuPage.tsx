@@ -1,4 +1,4 @@
-import { ArrowUpRight, ArrowUpToLine, Pencil, StickyNote, Trash2 } from "lucide-react";
+import { ArrowUpRight, ArrowUpToLine, Pencil, StickyNote, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Note, NoteLabel } from "@shared/contracts";
@@ -16,12 +16,14 @@ export function NoteMenuPage() {
   const [note, setNote] = useState<Note | null>(null);
   const [labels, setLabels] = useState<NoteLabel[]>([]);
   const box = useRef<HTMLDivElement>(null);
+  const [canPutBack, setCanPutBack] = useState(false);
 
   useEffect(() => {
     document.body.style.background = "#ffffff";
     if (!bridge || !id) return;
     void bridge.get(id).then(setNote).catch(() => void bridge.menuDone());
     void bridge.labels().then(setLabels).catch(() => undefined);
+    void bridge.canPutBack().then(setCanPutBack).catch(() => undefined);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") void bridge.menuDone();
     };
@@ -57,6 +59,19 @@ export function NoteMenuPage() {
         <div className="border-t border-black/10">
           <LabelMenu labels={labels} chosen={note.labels} onToggle={toggleLabel} onChanged={() => void bridge.labels().then(setLabels)} />
         </div>
+        <div className="flex items-center gap-1 border-t border-black/10 px-2 py-1.5" role="group" aria-label="Arrange notes">
+          {LAYOUTS.map(([layout, label, boxes]) => (
+            <button key={layout} type="button" className="flex h-8 w-9 items-center justify-center rounded-[7px] text-black/55 outline-none hover:bg-black/5 hover:text-black focus-visible:ring-2 focus-visible:ring-black/40" title={label} aria-label={label} onClick={() => void bridge.arrange(layout)}>
+              <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true">
+                <rect x="0.5" y="0.5" width="23" height="17" rx="2.5" fill="none" stroke="currentColor" strokeOpacity="0.45" />
+                {boxes.map(([x, y, w, h], index) => <rect key={index} x={x} y={y} width={w} height={h} rx="1" fill="currentColor" stroke="#fff" strokeWidth="0.6" />)}
+              </svg>
+            </button>
+          ))}
+          {canPutBack && (
+            <button type="button" className="ml-auto flex h-8 w-8 items-center justify-center rounded-[7px] text-black/55 outline-none hover:bg-black/5 hover:text-black focus-visible:ring-2 focus-visible:ring-black/40" title="Put notes back" aria-label="Put notes back" onClick={() => void bridge.putBack()}><Undo2 size={14} /></button>
+          )}
+        </div>
         <div className="border-t border-black/10 p-1 text-[12px]">
           <Row onClick={() => void bridge.menuDone("rename")} hint="F2"><Pencil size={13} />Rename</Row>
           <Row onClick={() => void patch({ onTop: !note.onTop })} hint="Alt+T" checked={note.onTop}><ArrowUpToLine size={13} />Keep on top</Row>
@@ -68,6 +83,15 @@ export function NoteMenuPage() {
     </div>
   );
 }
+
+/** The layouts the notes can be tidied into, each with a small picture of itself. */
+const LAYOUTS: ["right" | "left" | "top" | "grid" | "cascade", string, [number, number, number, number][]][] = [
+  ["right", "Column on the right", [[16, 2, 6, 4], [16, 7, 6, 4], [16, 12, 6, 4]]],
+  ["left", "Column on the left", [[2, 2, 6, 4], [2, 7, 6, 4], [2, 12, 6, 4]]],
+  ["top", "Row along the top", [[2, 2, 6, 5], [9, 2, 6, 5], [16, 2, 6, 5]]],
+  ["grid", "Grid", [[9, 2, 6, 6], [16, 2, 6, 6], [9, 9, 6, 6], [16, 9, 6, 6]]],
+  ["cascade", "Cascade", [[2, 2, 9, 7], [5, 5, 9, 7], [8, 8, 9, 7]]]
+];
 
 function Row({ onClick, hint, checked, children }: { onClick: () => void; hint?: string; checked?: boolean; children: ReactNode }) {
   return (

@@ -109,6 +109,10 @@ declare global {
         menuSize: (height: number) => Promise<void>;
         /** From the menu of a note: closes it. "rename" goes on in the note. */
         menuDone: (action?: "rename") => Promise<void>;
+        /** Tidies the notes on screen into a layout. Resolves with how many were moved. */
+        arrange: (layout: "right" | "left" | "top" | "grid" | "cascade") => Promise<number>;
+        putBack: () => Promise<number>;
+        canPutBack: () => Promise<boolean>;
         /** In a desktop note: something its menu asked for. */
         onCommand: (handler: (command: "rename") => void) => () => void;
         openInApp: (id: string) => Promise<void>;
@@ -201,7 +205,7 @@ declare global {
         fileAudio: (result: { job: number; samples?: Float32Array; error?: string }) => void;
         onListen: (handler: (command: ListenCommand) => void) => () => void;
         captionsReady: () => Promise<void>;
-        captionAction: (action: "pause" | "resume" | "stop" | "hide" | "open") => void;
+        captionAction: (action: "pause" | "resume" | "stop" | "hide" | "open" | "dragStart" | "dragEnd") => void;
         onCaption: (handler: (event: CaptionEvent) => void) => () => void;
       };
       timer: {
