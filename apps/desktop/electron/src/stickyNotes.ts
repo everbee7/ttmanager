@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { snapBox } from "./snap";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
@@ -153,6 +154,11 @@ export class StickyNotes {
     ipcMain.handle("notes:dragEnd", guard((event) => {
       const id = this.noteOf(event);
       if (id) this.dragEnd(id);
+    }));
+    ipcMain.handle("notes:front", guard((event) => {
+      const win = this.windows.get(this.noteOf(event) ?? "");
+      // A press anywhere on a note puts it in front of the other notes, also among the ones kept on top.
+      if (win && !win.isDestroyed() && win.isVisible()) win.moveTop();
     }));
     ipcMain.handle("notes:openMenu", guard((event, anchor: { x?: number; y?: number }) => {
       const id = this.noteOf(event);
@@ -364,13 +370,24 @@ export class StickyNotes {
       // A drag whose end was never reported must not hold on to the note.
       if (win.isDestroyed() || Date.now() - started > DRAG_LIMIT_MS) return this.dragEnd(id);
       const at = screen.getCursorScreenPoint();
-      const x = from.x + at.x - grab.x;
-      const y = from.y + at.y - grab.y;
+      // Near the side of the screen or of another note, the note jumps onto it: notes line up without pixel-exact dragging.
+      const { x, y } = snapBox(
+        { x: from.x + at.x - grab.x, y: from.y + at.y - grab.y, width: from.width, height: from.height },
+        this.othersOnScreen(id),
+        screen.getDisplayNearestPoint(at).workArea
+      );
       const now = win.getBounds();
       // The size is set with the place: moved between screens of different scale, a window
       // that is only given a place slowly changes size.
       if (now.x !== x || now.y !== y) win.setBounds({ x, y, width: from.width, height: from.height });
     }, 8));
+  }
+
+  /** Where the other notes on screen are. */
+  private othersOnScreen(id: string) {
+    const boxes: Rectangle[] = [];
+    for (const [other, win] of this.windows) if (other !== id && !win.isDestroyed() && win.isVisible()) boxes.push(win.getBounds());
+    return boxes;
   }
 
   private dragEnd(id: string) {
