@@ -110,7 +110,10 @@ const recorder = new Recorder({
   settings: mediaSettings,
   notify: (channel, payload) => {
     sendToMain(channel, payload);
-    if (channel === "rec:state") createTrayMenu();
+    if (channel === "rec:state") {
+      createTrayMenu();
+      stepAsideForRecording(payload as { status?: string; kind?: string | null });
+    }
   },
   isMain: isMainWindow,
   mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
@@ -234,8 +237,6 @@ function createWindow(show = true) {
     }
   });
 
-  // Desktop notes stay in view while the app is used: they are not left underneath it.
-  mainWindow.on("focus", () => stickyNotes.raise());
   mainWindow.on("close", (event) => {
     if (!allowQuit) {
       event.preventDefault();
@@ -359,7 +360,22 @@ function mutedOverlayIcon() {
 </svg>`)}`);
 }
 
+let asideForRecording = false;
+/** The app's own window is not part of a screen recording: it leaves the screen while one runs and comes back after. */
+function stepAsideForRecording(state: { status?: string; kind?: string | null }) {
+  const running = state.kind === "screen" && (state.status === "countdown" || state.status === "recording" || state.status === "paused" || state.status === "saving");
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (running && !asideForRecording && mainWindow.isVisible() && !mainWindow.isMinimized()) {
+    asideForRecording = true;
+    mainWindow.hide();
+  } else if (!running && asideForRecording) {
+    asideForRecording = false;
+    if (!mainWindow.isVisible()) mainWindow.showInactive();
+  }
+}
+
 function showMainWindow() {
+  asideForRecording = false;
   if (!mainWindow) createWindow(true);
   if (mainWindow?.isMinimized()) mainWindow.restore();
   mainWindow?.show();
