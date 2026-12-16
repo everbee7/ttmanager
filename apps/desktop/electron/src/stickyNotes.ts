@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle
 import fs from "node:fs";
 import path from "node:path";
 import { snapBox } from "./snap";
+import { arrangeBoxes, NOTE_LAYOUTS, type NoteLayout } from "./noteLayouts";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
@@ -51,6 +52,12 @@ const PAPER: Record<string, string> = { yellow: "#FDF3B4", orange: "#FFE0B8", re
 /** The paper of a note: a named one, or a colour of the user's own. */
 const paperColor = (color: string) => (/^#[0-9a-f]{6}$/i.test(color) ? color : PAPER[color] ?? PAPER.yellow);
 const MENU_WIDTH = 248;
+/**
+ * The level of a note that is kept on top. Not "floating": Electron puts windows of that
+ * level right behind the taskbar every time the level is set, which is under every other
+ * note kept on top, so a note fell behind the others whenever it was saved.
+ */
+const TOP_LEVEL = "pop-up-menu";
 
 /**
  * Notes, and the ones stuck on the desktop as small windows.
@@ -77,6 +84,8 @@ export class StickyNotes {
   private menu: { id: string; win: BrowserWindow; /** Where it goes under the button, and where its foot goes when it has to open upwards. */ below: number; above: number } | null = null;
   private menuClosed = { id: "", at: 0 };
   private saving = new Map<string, Promise<void>>();
+  /** Where the notes were before they were last arranged, to put them back. */
+  private before: Map<string, { bounds: Rectangle; full: number | null }> | null = null;
 
   constructor(
     private backend: Backend,
@@ -177,6 +186,17 @@ export class StickyNotes {
         note.webContents.send("notes:command", "rename");
       }
     }));
+    ipcMain.handle("notes:arrange", guard((event, layout: string) => {
+      // Arranged on the screen of the note it was asked from.
+      const from = this.windows.get(this.noteOf(event) ?? (this.fromMenu(event) ? this.menu?.id ?? "" : ""));
+      this.closeMenu();
+      return this.arrange(String(layout), from && !from.isDestroyed() ? from.getBounds() : undefined);
+    }));
+    ipcMain.handle("notes:putBack", guard(() => {
+      this.closeMenu();
+      return this.putBack();
+    }));
+    ipcMain.handle("notes:canPutBack", guard(() => this.canPutBack()));
     ipcMain.handle("notes:desktop", guard(() => this.desktop()));
     ipcMain.handle("notes:setHidden", guard((_event, hidden: boolean) => {
       if (!this.locked) this.setHidden(Boolean(hidden));
@@ -245,6 +265,60 @@ export class StickyNotes {
     return this.windows.size;
   }
 
+  /**
+   * Tidies the notes on screen into a layout: a column at a side, a row along the top, a grid
+   * or a cascade. `near` says which screen; without it, the one the pointer is on.
+   * Returns how many notes were moved into place.
+   */
+  arrange(layout: string, near?: Rectangle) {
+    if (this.locked || !(NOTE_LAYOUTS as readonly string[]).includes(layout)) return 0;
+    const shown = [...this.windows].filter(([, win]) => !win.isDestroyed() && win.isVisible());
+    if (!shown.length) return 0;
+    const area = (near ? screen.getDisplayMatching(near) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
+    const now = shown.map(([, win]) => win.getBounds());
+    const next = arrangeBoxes(layout as NoteLayout, now, area);
+    this.before = new Map(shown.map(([id], index) => [id, { bounds: now[index], full: this.rolled.get(id) ?? null }]));
+    shown.forEach(([id, win], index) => {
+      const to = next[index];
+      // A rolled-up note stays rolled up; a new height is the one it opens to.
+      if (this.rolled.has(id)) {
+        if (to.height !== now[index].height) this.rolled.set(id, Math.max(MIN_SIZE.height, to.height));
+        win.setBounds({ x: to.x, y: to.y, width: to.width, height: BAR_HEIGHT });
+      } else {
+        win.setBounds(to);
+      }
+      win.emit("moved");
+    });
+    this.options.desktopChanged(this.desktop());
+    return shown.length;
+  }
+
+  canPutBack() {
+    return Boolean(this.before && [...this.before.keys()].some((id) => this.windows.has(id)));
+  }
+
+  /** Undoes the last arrangement: every note goes back to where it was, at the size it had. */
+  putBack() {
+    const before = this.before;
+    this.before = null;
+    if (!before || this.locked) return 0;
+    let moved = 0;
+    for (const [id, was] of before) {
+      const win = this.windows.get(id);
+      if (!win || win.isDestroyed()) continue;
+      if (this.rolled.has(id)) {
+        if (was.full !== null) this.rolled.set(id, was.full);
+        win.setBounds({ ...was.bounds, height: BAR_HEIGHT });
+      } else {
+        win.setBounds(was.full !== null ? { ...was.bounds, height: was.full } : was.bounds);
+      }
+      win.emit("moved");
+      moved += 1;
+    }
+    this.options.desktopChanged(this.desktop());
+    return moved;
+  }
+
   /** While the app is locked the notes are put away; they come back as they were. */
   setLocked(locked: boolean) {
     if (this.locked === locked) return;
@@ -310,7 +384,8 @@ export class StickyNotes {
       if (!win || win.isDestroyed()) {
         if (stuckNow) this.open(note, true);
       } else {
-        win.setAlwaysOnTop(note.onTop, "floating");
+        // Only when it changes: setting it again would reorder the notes on every save.
+        if (win.isAlwaysOnTop() !== note.onTop) win.setAlwaysOnTop(note.onTop, TOP_LEVEL);
         win.setBackgroundColor(paperColor(note.color));
         this.roll(note.id, win, note.collapsed);
       }
@@ -534,7 +609,7 @@ export class StickyNotes {
       alwaysOnTop: true,
       backgroundColor: "#ffffff"
     }, `/note-menu?id=${encodeURIComponent(id)}`);
-    win.setAlwaysOnTop(true, "pop-up-menu");
+    win.setAlwaysOnTop(true, "screen-saver");
     this.menu = { id, win, below: from.y + top + 4, above: from.y - 4 };
     win.on("blur", () => {
       if (this.menu?.win === win) this.closeMenu();
@@ -616,7 +691,7 @@ export class StickyNotes {
       backgroundColor: paperColor(note.color)
     }, `/note?id=${encodeURIComponent(note.id)}${focus ? "&focus=1" : ""}`);
     this.windows.set(note.id, win);
-    if (note.onTop) win.setAlwaysOnTop(true, "floating");
+    if (note.onTop) win.setAlwaysOnTop(true, TOP_LEVEL);
     if (note.collapsed) this.roll(note.id, win, true);
     this.options.desktopChanged(this.desktop());
     win.once("ready-to-show", () => {
@@ -695,7 +770,7 @@ function isEmpty(content: string) {
  */
 function bringUp(win: BrowserWindow) {
   if (win.isAlwaysOnTop()) return win.moveTop();
-  win.setAlwaysOnTop(true, "floating");
+  win.setAlwaysOnTop(true, TOP_LEVEL);
   win.setAlwaysOnTop(false);
 }
 

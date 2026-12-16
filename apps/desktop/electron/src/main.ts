@@ -323,6 +323,17 @@ function createTrayMenu() {
         ]),
     { label: trayListening ? "Stop transcribing" : "Transcribe", click: () => void transcriber.toggle() },
     ...(stickyNotes.count() && !appLock.isLocked() ? [{ label: stickyNotes.desktop().hidden ? "Show notes" : "Hide notes", click: () => void stickyNotes.toggleAll() }] : []),
+    ...(stickyNotes.count() && !appLock.isLocked() && !stickyNotes.desktop().hidden ? [{
+      label: "Arrange notes",
+      submenu: [
+        { label: "Column on the right", click: () => void stickyNotes.arrange("right") },
+        { label: "Column on the left", click: () => void stickyNotes.arrange("left") },
+        { label: "Row along the top", click: () => void stickyNotes.arrange("top") },
+        { label: "Grid", click: () => void stickyNotes.arrange("grid") },
+        { label: "Cascade", click: () => void stickyNotes.arrange("cascade") },
+        ...(stickyNotes.canPutBack() ? [{ type: "separator" as const }, { label: "Put notes back", click: () => void stickyNotes.putBack() }] : [])
+      ]
+    }] : []),
     ...(appLock.state().hasPin && !appLock.isLocked() ? [{ label: "Lock", click: () => void appLock.lock() }] : []),
     { label: notificationsPaused ? "Unmute alerts" : "Mute alerts", click: () => { notificationsPaused = !notificationsPaused; notificationsPausedUntil = 0; createTrayMenu(); updateStateIcons(); } },
     { type: "separator" },
