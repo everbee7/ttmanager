@@ -189,6 +189,15 @@ contextBridge.exposeInMainWorld("tt", {
     edit: (file: string) => ipcRenderer.send("rec:edit", file),
     onCommand: (handler: (command: string) => void) => subscribe("rec:command", handler)
   },
+  updates: {
+    status: () => ipcRenderer.invoke("updates:status"),
+    check: () => ipcRenderer.invoke("updates:check"),
+    download: () => ipcRenderer.invoke("updates:download"),
+    install: () => ipcRenderer.invoke("updates:install"),
+    set: (patch: unknown) => ipcRenderer.invoke("updates:set", patch),
+    chooseFolder: () => ipcRenderer.invoke("updates:chooseFolder"),
+    onStatus: (handler: (status: unknown) => void) => subscribe("updates:status", handler)
+  },
   lock: {
     state: () => ipcRenderer.invoke("lock:state"),
     lock: () => ipcRenderer.invoke("lock:lock"),
