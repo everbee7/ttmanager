@@ -76,6 +76,9 @@ export class StickyNotes {
   private hidden = false;
   /** Notes closed one by one: still desktop notes, only not on screen. */
   private closed = new Set<string>();
+  /** The notes from the one used longest ago to the one used last: the order they lie over each other. */
+  private order: string[] = [];
+  private restackTimer: NodeJS.Timeout | null = null;
   /** The app is locked: no note is on screen, whatever `hidden` says. */
   private locked = false;
   private quitting = false;
@@ -167,7 +170,10 @@ export class StickyNotes {
     ipcMain.handle("notes:front", guard((event) => {
       const win = this.windows.get(this.noteOf(event) ?? "");
       // A press anywhere on a note puts it in front of the other notes, also among the ones kept on top.
-      if (win && !win.isDestroyed() && win.isVisible()) win.moveTop();
+      if (win && !win.isDestroyed() && win.isVisible()) {
+        win.moveTop();
+        this.used(this.noteOf(event) ?? "");
+      }
     }));
     ipcMain.handle("notes:openMenu", guard((event, anchor: { x?: number; y?: number }) => {
       const id = this.noteOf(event);
@@ -213,6 +219,7 @@ export class StickyNotes {
     this.restored = true;
     const sticky = new Set(result.data.filter((note) => note.sticky).map((note) => note.id));
     for (const id of [...this.closed]) if (!sticky.has(id)) this.closed.delete(id);
+    this.order = this.order.filter((id) => sticky.has(id));
     for (const note of result.data) if (note.sticky) this.open(note, false);
     this.options.desktopChanged(this.desktop());
   }
@@ -334,6 +341,7 @@ export class StickyNotes {
   dispose() {
     this.quitting = true;
     for (const timer of this.boundsTimers.values()) clearTimeout(timer);
+    if (this.restackTimer) clearTimeout(this.restackTimer);
     for (const win of this.windows.values()) if (!win.isDestroyed()) win.destroy();
     this.windows.clear();
   }
@@ -394,6 +402,36 @@ export class StickyNotes {
     }
   }
 
+  /** This note was just used: it is the one in front from now on, also after the notes are hidden and shown. */
+  private used(id: string) {
+    if (!id || this.order[this.order.length - 1] === id) return;
+    this.order = this.order.filter((one) => one !== id);
+    this.order.push(id);
+    this.saveState();
+  }
+
+  /**
+   * The notes from the back to the front. A note not used yet goes behind the used ones,
+   * and among those an open note lies over the rolled-up ones: a bar across a note's text
+   * is in the way, a note over a bar is not.
+   */
+  private stack() {
+    const rank = (id: string) => this.order.indexOf(id);
+    return [...this.windows.keys()].sort((a, b) => rank(a) - rank(b) || Number(!this.rolled.has(a)) - Number(!this.rolled.has(b)));
+  }
+
+  /** Lays the notes on screen over each other in their order, a moment after the last of them appeared. */
+  private restackSoon() {
+    if (this.restackTimer) clearTimeout(this.restackTimer);
+    this.restackTimer = setTimeout(() => {
+      this.restackTimer = null;
+      for (const id of this.stack()) {
+        const win = this.windows.get(id);
+        if (win && !win.isDestroyed() && win.isVisible()) bringUp(win);
+      }
+    }, 250);
+  }
+
   private noteOf(event: IpcMainInvokeEvent) {
     for (const [id, win] of this.windows) if (!win.isDestroyed() && win.webContents.id === event.sender.id) return id;
     return null;
@@ -404,7 +442,9 @@ export class StickyNotes {
     if (this.menu?.id === id) this.closeMenu();
     this.windows.delete(id);
     this.rolled.delete(id);
-    if (this.closed.delete(id)) this.saveState();
+    const listed = this.order.includes(id);
+    this.order = this.order.filter((one) => one !== id);
+    if (this.closed.delete(id) || listed) this.saveState();
     if (win && !win.isDestroyed()) win.destroy();
     this.options.desktopChanged(this.desktop());
   }
@@ -487,8 +527,9 @@ export class StickyNotes {
 
   private loadState() {
     try {
-      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; closed?: unknown; size?: { width?: unknown; height?: unknown } };
+      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; closed?: unknown; order?: unknown; size?: { width?: unknown; height?: unknown } };
       this.hidden = raw.hidden === true;
+      if (Array.isArray(raw.order)) this.order = [...new Set(raw.order.map(String))];
       if (Array.isArray(raw.closed)) this.closed = new Set(raw.closed.map(String));
       const width = Number(raw.size?.width);
       const height = Number(raw.size?.height);
@@ -501,7 +542,7 @@ export class StickyNotes {
   private saveState() {
     try {
       fs.mkdirSync(this.options.dataDir(), { recursive: true });
-      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, closed: [...this.closed], size: this.lastSize }));
+      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, closed: [...this.closed], order: this.order, size: this.lastSize }));
     } catch {
       // It still holds for this run of the app.
     }
@@ -572,8 +613,10 @@ export class StickyNotes {
   }
 
   private showOrHide() {
-    for (const [id, win] of this.windows) {
-      if (win.isDestroyed()) continue;
+    // From the back to the front, so the notes lie over each other as they did.
+    for (const id of this.stack()) {
+      const win = this.windows.get(id);
+      if (!win || win.isDestroyed()) continue;
       if (this.locked || this.away(id)) {
         if (win.isVisible()) win.hide();
       } else {
@@ -657,6 +700,7 @@ export class StickyNotes {
 
   private open(note: Note, focus: boolean) {
     const existing = this.windows.get(note.id);
+    if (focus) this.used(note.id);
     if (existing && !existing.isDestroyed()) {
       if (focus && !this.locked) {
         this.showOne(note.id);
@@ -682,6 +726,8 @@ export class StickyNotes {
       minHeight: MIN_SIZE.height,
       show: false,
       frame: false,
+      // Without the system's frame there is no heavy shadow round the note; the page draws a thin edge.
+      thickFrame: false,
       resizable: true,
       minimizable: false,
       maximizable: false,
@@ -701,6 +747,7 @@ export class StickyNotes {
         win.focus();
       } else {
         win.showInactive();
+        this.restackSoon();
       }
       // Display affinity only sticks once the window is on screen.
       win.setContentProtection(this.options.hideFromCapture());
@@ -725,7 +772,9 @@ export class StickyNotes {
     win.on("blur", () => this.dragEnd(note.id));
     // The note that is clicked comes in front of the other notes.
     win.on("focus", () => {
-      if (!win.isDestroyed()) win.moveTop();
+      if (win.isDestroyed()) return;
+      win.moveTop();
+      this.used(note.id);
     });
     // Closed by the system (Alt+F4): the same as the note's own close button.
     win.on("close", (event) => {

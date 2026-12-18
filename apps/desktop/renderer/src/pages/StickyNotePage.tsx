@@ -209,7 +209,7 @@ export function StickyNotePage() {
   const mine = labelsOf(note.labels, labels);
   const progress = checklistProgress(content);
   return (
-    <div className="note-paper group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper, "--note-edge": paper.edge } as CSSProperties}>
+    <div className="note-paper note-window group fixed inset-0 flex flex-col overflow-hidden" style={{ background: paper.paper, "--note-edge": paper.edge } as CSSProperties}>
       <div
         className="note-bar relative flex shrink-0 select-none items-center gap-0.5 px-1.5"
         style={{ background: paper.edge }}
