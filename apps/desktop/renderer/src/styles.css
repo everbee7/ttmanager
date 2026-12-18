@@ -96,6 +96,11 @@ button {
 .rich-text code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: hsl(var(--surface)); border-radius: 4px; padding: 0.05em 0.3em; }
 .rich-text pre { font-family: "Cascadia Code", Consolas, monospace; background: hsl(var(--surface)); border: 1px solid hsl(var(--line)); border-radius: 8px; padding: 0.6em 0.75em; overflow-x: auto; }
 .rich-text pre code { background: none; padding: 0; }
+/* On note paper a quote has a solid bar and code sits in a tinted box, as in chat programs. */
+.note-paper .rich-text blockquote { border-left: 4px solid rgb(0 0 0 / 0.28); border-radius: 2px; color: inherit; }
+.note-paper .rich-text code { background: rgb(0 0 0 / 0.07); border: 1px solid rgb(0 0 0 / 0.13); color: #a3263c; }
+.note-paper .rich-text pre { background: rgb(0 0 0 / 0.06); border-color: rgb(0 0 0 / 0.15); white-space: pre-wrap; }
+.note-paper .rich-text pre code { background: none; border: 0; color: inherit; }
 .rich-text hr { border: 0; border-top: 1px solid hsl(var(--line)); }
 .rich-text ul[data-type="taskList"] { list-style: none; padding-left: 0.1em; }
 .rich-text ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5em; }
