@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 
 /** What the hidden listening window is told to do. */
 export type ListenCommand =
@@ -157,6 +157,17 @@ declare global {
         /** From the recording bar: open the recording in the video editor. */
         edit: (file: string) => void;
         onCommand: (handler: (command: RecorderCommand) => void) => () => void;
+      };
+      updates?: {
+        status: () => Promise<UpdateStatus>;
+        check: () => Promise<UpdateStatus>;
+        /** Checks, and fetches a newer version when there is one. */
+        download: () => Promise<UpdateStatus>;
+        /** Resolves with an error text, or null when the app is about to restart. */
+        install: () => Promise<string | null>;
+        set: (patch: { server?: string; auto?: boolean; serve?: boolean; folder?: string }) => Promise<UpdateStatus>;
+        chooseFolder: () => Promise<UpdateStatus>;
+        onStatus: (handler: (status: UpdateStatus) => void) => () => void;
       };
       lock?: {
         state: () => Promise<LockState>;

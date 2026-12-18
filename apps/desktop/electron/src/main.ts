@@ -1,6 +1,8 @@
 import { mutedBadge, mutedIcon } from "./stateIcons";
+import { Updater } from "./updater";
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, shell } from "electron";
 import path from "node:path";
+import fs from "node:fs";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import http from "node:http";
@@ -134,6 +136,7 @@ const videoEditor = new VideoEditor({
   saved: (file) => recorder.adopt(file)
 });
 let trayListening = false;
+let updateWaiting = false;
 const transcriber: Transcriber = new Transcriber({
   createWindow: createToolWindow,
   backend: requestBackend,
@@ -164,11 +167,27 @@ const appLock = new AppLock({
     if (!state.locked) windowTools.unlocked();
   }
 });
+const updater = new Updater({
+  dataDir: () => app.getPath("userData"),
+  publicKey: () => fs.readFileSync(path.join(app.getAppPath(), "resources", "update-public-key.pem"), "utf8"),
+  isMain: isMainWindow,
+  mainWindow: () => mainWindow,
+  notify: (status) => {
+    sendToMain("updates:status", status);
+    // The tray offers the restart as soon as an update is waiting.
+    if ((status.state === "ready") !== updateWaiting) {
+      updateWaiting = status.state === "ready";
+      createTrayMenu();
+    }
+  },
+  quit: () => void quitApp(),
+  log: (message) => logMessage(message)
+});
 const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCaptions: () => transcriber.toggleLiveCaptions() };
 const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked(), lock: () => appLock.lock().locked, askPin: () => { showMainWindow(); sendToMain("lock:ask", null); }, openApp: () => showMainWindow() });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -316,6 +335,7 @@ function createTrayMenu() {
   trayListening = transcriber.isListening();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Open", click: () => showMainWindow() },
+    ...(updater.waiting() ? [{ label: `Restart and update to ${updater.waiting()}`, click: () => void updater.install() }] : []),
     ...(recorder.isBusy()
       ? [{ label: "Stop recording", click: () => void recorder.toggle("screen") }]
       : [
@@ -771,6 +791,7 @@ app.on("will-quit", () => {
   stickyNotes.dispose();
   recorder.dispose();
   transcriber.dispose();
+  updater.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
@@ -813,6 +834,7 @@ void app.whenReady().then(() => {
   createTray();
   createWindow(!process.argv.includes("--hidden"));
   transcriber.autoStart();
+  updater.start();
   startScheduler();
   startPresenceLoop();
   clipHistory.start();

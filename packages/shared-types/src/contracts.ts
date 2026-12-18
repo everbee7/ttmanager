@@ -378,6 +378,20 @@ export type RecorderJob = {
   test?: boolean;
 };
 /** The app's own lock. `waitMs`: wrong PINs were tried, and no new try is taken before that long. */
+/** Where the app stands with updates from the update server, and whether this copy serves them. */
+export type UpdateStatus = {
+  version: string;
+  kind: "installed" | "portable" | "dev";
+  server: string;
+  defaultServer: string;
+  auto: boolean;
+  state: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "offline" | "error";
+  latest: string | null;
+  progress: number;
+  message: string;
+  checkedAtMs: number | null;
+  serving: { on: boolean; running: boolean; folder: string; port: number; addresses: string[]; version: string | null; error: string };
+};
 export type LockState = { hasPin: boolean; locked: boolean; waitMs: number };
 /** A video opened in the video editor. */
 export type VideoFile = { path: string; name: string; size: number; modifiedAtMs: number };
