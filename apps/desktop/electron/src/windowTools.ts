@@ -15,7 +15,7 @@ type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: num
 export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void; /** Brings the app's window forward. */ openApp: () => void };
 /** Transcription and Windows live captions. Each call resolves with a short message to show, or nothing. */
 export type SpeechTools = { toggleTranscription: () => Promise<string | void>; toggleLiveCaptions: () => Promise<string | void> };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
@@ -38,6 +38,8 @@ export class WindowTools {
   private states: Record<WindowAction, HotkeyState> = Object.fromEntries(WINDOW_ACTIONS.map((action) => [action, "off"])) as Record<WindowAction, HotkeyState>;
   private paused = false;
   private busy = false;
+  /** What a shortcut asked for while the app was locked. */
+  private afterUnlock: { action: WindowAction; at: number } | null = null;
   /** Runs while a shortcut is held by another program, to take it as soon as it is free. */
   private retry: NodeJS.Timeout | null = null;
   private osd: Osd;
@@ -155,11 +157,29 @@ export class WindowTools {
     if (Object.values(this.states).includes("in-use")) this.retry = setInterval(() => this.retryTaken(), 10_000);
   }
 
+  /**
+   * The app was unlocked. What a shortcut asked for while it was locked happens now, once,
+   * and only when the unlock followed soon: not on some later unlock.
+   */
+  unlocked() {
+    const waiting = this.afterUnlock;
+    this.afterUnlock = null;
+    if (waiting && Date.now() - waiting.at < AFTER_UNLOCK_MS) void this.run(waiting.action);
+  }
+
   private async run(action: WindowAction) {
     // Any hotkey while the screen is frozen for a pick just cancels the pick.
     if (this.tools.overlay.isActive()) return this.tools.overlay.cancel();
     if (this.busy) return;
-    if (this.tools.locked() && (action === "newNote" || action === "toggleNotes" || action === "showNotes" || action === "hideNotes" || action === "clipHistory")) return this.osd.show("error", "TT Manager is locked");
+    if (this.tools.locked()) {
+      // Notes asked for while locked: the app comes forward to be unlocked, and the notes follow once it is.
+      if (action === "showNotes" || action === "toggleNotes" || action === "newNote") {
+        this.afterUnlock = { action: action === "toggleNotes" ? "showNotes" : action, at: Date.now() };
+        return this.tools.openApp();
+      }
+      if (action === "hideNotes") this.afterUnlock = null;
+      if (action === "hideNotes" || action === "clipHistory") return this.osd.show("error", "TT Manager is locked");
+    }
     this.busy = true;
     try {
       await this.perform(action);
@@ -401,6 +421,9 @@ class Osd {
     return win;
   }
 }
+
+/** How long after a shortcut an unlock still counts as its answer. */
+const AFTER_UNLOCK_MS = 5 * 60_000;
 
 const ICONS: Record<Icon, string> = {
   pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
