@@ -1,12 +1,24 @@
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorContent, Extension, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
-import { Bold, Code, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Quote, Redo2, Strikethrough, Underline, Undo2 } from "lucide-react";
+import { Bold, Code, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Redo2, SquareCode, Strikethrough, TextQuote, Underline, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { FindHighlight, findKey, type FindRequest } from "@/components/findHighlight";
 import { contentToHtml } from "@/lib/richText";
+
+/** The keys chat programs use for a quote, code in a line, and a block of code, next to the editor's own. */
+const ChatKeys = Extension.create({
+  name: "chatKeys",
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Shift-9": () => this.editor.commands.toggleBlockquote(),
+      "Mod-Shift-c": () => this.editor.commands.toggleCode(),
+      "Mod-Alt-Shift-c": () => this.editor.commands.toggleCodeBlock()
+    };
+  }
+});
 
 type Props = {
   value: string | null;
@@ -45,7 +57,8 @@ export function RichTextEditor({ value, onChange, placeholder, resetKey, label, 
       TaskList,
       TaskItem.configure({ nested: true }),
       Placeholder.configure({ placeholder: placeholder ?? "Write something..." }),
-      FindHighlight
+      FindHighlight,
+      ChatKeys
     ],
     content: initial,
     editorProps: {
@@ -118,6 +131,7 @@ function Toolbar({ editor, basic }: { editor: Editor; basic?: boolean }) {
       ordered: current.isActive("orderedList"),
       task: current.isActive("taskList"),
       quote: current.isActive("blockquote"),
+      inlineCode: current.isActive("code"),
       code: current.isActive("codeBlock"),
       link: current.isActive("link"),
       canUndo: current.can().undo(),
@@ -142,6 +156,9 @@ function Toolbar({ editor, basic }: { editor: Editor; basic?: boolean }) {
         <ToolButton label="Strikethrough" active={active.strike} onClick={() => chain().toggleStrike().run()}><Strikethrough size={14} /></ToolButton>
         <ToolButton label="Bullet list" active={active.bullet} onClick={() => chain().toggleBulletList().run()}><List size={14} /></ToolButton>
         <ToolButton label="Checklist" active={active.task} onClick={() => chain().toggleTaskList().run()}><ListChecks size={14} /></ToolButton>
+        <ToolButton label="Quote (Ctrl+Shift+9)" active={active.quote} onClick={() => chain().toggleBlockquote().run()}><TextQuote size={14} /></ToolButton>
+        <ToolButton label="Code (Ctrl+Shift+C)" active={active.inlineCode} onClick={() => chain().toggleCode().run()}><Code size={14} /></ToolButton>
+        <ToolButton label="Code block (Ctrl+Alt+Shift+C)" active={active.code} onClick={() => chain().toggleCodeBlock().run()}><SquareCode size={14} /></ToolButton>
       </div>
     );
   }
@@ -156,8 +173,9 @@ function Toolbar({ editor, basic }: { editor: Editor; basic?: boolean }) {
       <ToolButton label="Bullet list" active={active.bullet} onClick={() => chain().toggleBulletList().run()}><List size={14} /></ToolButton>
       <ToolButton label="Numbered list" active={active.ordered} onClick={() => chain().toggleOrderedList().run()}><ListOrdered size={14} /></ToolButton>
       <ToolButton label="Checklist" active={active.task} onClick={() => chain().toggleTaskList().run()}><ListChecks size={14} /></ToolButton>
-      <ToolButton label="Quote" active={active.quote} onClick={() => chain().toggleBlockquote().run()}><Quote size={14} /></ToolButton>
-      <ToolButton label="Code block" active={active.code} onClick={() => chain().toggleCodeBlock().run()}><Code size={14} /></ToolButton>
+      <ToolButton label="Quote (Ctrl+Shift+9)" active={active.quote} onClick={() => chain().toggleBlockquote().run()}><TextQuote size={14} /></ToolButton>
+      <ToolButton label="Code (Ctrl+Shift+C)" active={active.inlineCode} onClick={() => chain().toggleCode().run()}><Code size={14} /></ToolButton>
+      <ToolButton label="Code block (Ctrl+Alt+Shift+C)" active={active.code} onClick={() => chain().toggleCodeBlock().run()}><SquareCode size={14} /></ToolButton>
       <ToolButton label={active.link ? "Remove link" : "Add link"} active={active.link} onClick={toggleLink}><Link2 size={14} /></ToolButton>
       <Divider />
       <ToolButton label="Undo (Ctrl+Z)" disabled={!active.canUndo} onClick={() => chain().undo().run()}><Undo2 size={14} /></ToolButton>
