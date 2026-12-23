@@ -85,7 +85,7 @@ export function PlaceSearch({ placeholder, label, hours24, onPick, onTime, home,
         {text && <button type="button" className="focus-ring -mr-1 rounded p-0.5 hover:text-ink" onMouseDown={(event) => event.preventDefault()} onClick={() => { setText(""); inputRef.current?.focus(); }} aria-label="Clear"><X size={15} /></button>}
       </div>
       {shown && (
-        <div className={inline ? "mt-1.5" : "anim-fade absolute inset-x-0 top-full z-30 mt-1.5 overflow-hidden rounded-[12px] border border-line bg-panel p-1 shadow-[0_18px_44px_rgba(0,0,0,.5)]"} role="listbox" aria-label={label} onMouseDown={(event) => event.preventDefault()}>
+        <div className={inline ? "mt-1.5" : "anim-fade absolute inset-x-0 top-full glass-solid z-30 mt-1.5 overflow-hidden rounded-[12px] border border-line bg-panel p-1 shadow-[0_18px_44px_rgba(0,0,0,.5)]"} role="listbox" aria-label={label} onMouseDown={(event) => event.preventDefault()}>
           {found.map((item, index) => (
             <button key={item.key} type="button" role="option" aria-selected={index === marked} tabIndex={-1} className={`flex w-full items-center gap-3 rounded-[9px] px-2.5 py-2 text-left text-[13px] ${index === marked ? "bg-surface" : ""}`} onMouseMove={() => setMarked(index)} onClick={() => take(item)}>
               {item.time ? <Clock3 size={15} className="shrink-0 text-accent" /> : <MapPin size={15} className="shrink-0 text-muted" />}

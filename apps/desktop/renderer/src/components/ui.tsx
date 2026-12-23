@@ -2,15 +2,6 @@ import * as Popover from "@radix-ui/react-popover";
 import { AlertCircle, MonitorX, PanelRightClose, PanelRightOpen, RotateCw, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="mb-5 flex min-h-10 items-center justify-between gap-4">
-      <h1 className="text-[26px] font-semibold">{title}</h1>
-      {children && <div className="flex items-center gap-2">{children}</div>}
-    </div>
-  );
-}
-
 export function Panel({ title, actions, children, className }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-[14px] border border-line bg-panel p-4 shadow-panel ${className ?? ""}`}>
