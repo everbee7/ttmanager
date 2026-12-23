@@ -189,6 +189,7 @@ export function SettingsPage() {
         detail="Settings and task types are kept."
         choices={[{ label: "Delete everything", tone: "danger", onPick: () => { setConfirmClear(false); clearMutation.mutate(); } }]}
         onCancel={() => setConfirmClear(false)}
+        careful
       />
     </div>
   );

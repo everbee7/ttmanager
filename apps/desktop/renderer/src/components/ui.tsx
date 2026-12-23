@@ -52,6 +52,11 @@ export function SwitchRow({ label, checked, onChange }: { label: string; checked
   );
 }
 
+/** A key on the keyboard, shown on the button it presses. */
+export function Kbd({ children, dark }: { children: ReactNode; dark?: boolean }) {
+  return <kbd className={`rounded-[5px] border px-1.5 py-px font-sans text-[10px] font-medium leading-4 ${dark ? "border-black/30 bg-black/10" : "border-[currentColor] opacity-60"}`} aria-hidden="true">{children}</kbd>;
+}
+
 /** One setting: its name at the left, its control at the right. */
 export function SettingRow({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
