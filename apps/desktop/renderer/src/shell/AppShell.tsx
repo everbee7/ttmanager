@@ -17,7 +17,7 @@ const SIDEBAR = { width: 232, min: 190, max: 380 };
 
 const nav = [
   { to: "/", label: "Today", icon: LayoutDashboard },
-  { to: "/plan", label: "Plan", icon: ListTodo },
+  { to: "/plan", label: "Weekly plan", icon: ListTodo },
   { to: "/timeline", label: "Timeline", icon: Clock3 },
   { to: "/tasks", label: "Tasks", icon: CheckSquare },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
@@ -100,7 +100,7 @@ export function AppShell() {
           </button>
         </div>
         <nav className="space-y-1">
-          {nav.map((item) => (
+          {nav.filter((item) => item.to !== "/plan" || data?.settings.showWeeklyPlan).map((item) => (
             <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
               <item.icon size={18} className="shrink-0" />
               {!collapsed && <span>{item.label}</span>}
@@ -134,7 +134,7 @@ export function AppShell() {
           <span>{data ? `${data.tasks.filter((t) => t.status !== "completed").length} open tasks` : "Connecting to local service"}</span>
         </footer>
       </div>
-      <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} />
+      <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} weeklyPlan={Boolean(data?.settings.showWeeklyPlan)} />
       <Toaster />
     </div>
   );

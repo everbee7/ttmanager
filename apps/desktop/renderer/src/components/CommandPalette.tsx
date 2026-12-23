@@ -5,14 +5,14 @@ import { useNavigate } from "react-router-dom";
 
 type Command = { label: string; hint: string; run: () => void };
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function CommandPalette({ open, onOpenChange, weeklyPlan }: { open: boolean; onOpenChange: (open: boolean) => void; weeklyPlan: boolean }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const commands = useMemo<Command[]>(() => [
     { label: "Add task", hint: "Create a new task", run: () => navigate("/tasks?add=task") },
     { label: "Add time period", hint: "Create a new timeline block", run: () => navigate("/timeline?add=period") },
     { label: "Go to Today", hint: "Open dashboard", run: () => navigate("/") },
-    { label: "Go to Plan", hint: "Weekly and daily plans", run: () => navigate("/plan") },
+    ...(weeklyPlan ? [{ label: "Go to Weekly plan", hint: "Weekly and daily plans", run: () => navigate("/plan") }] : []),
     { label: "Go to Timeline", hint: "Open day planner", run: () => navigate("/timeline") },
     { label: "Go to Tasks", hint: "Open task manager", run: () => navigate("/tasks") },
     { label: "Open Reminders", hint: "Configure recurring reminders", run: () => navigate("/reminders") },
@@ -26,7 +26,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     { label: "Open Windows", hint: "Pin, opacity and capture hotkeys", run: () => navigate("/windows") },
     { label: "Open Colors", hint: "Pick and convert colors", run: () => navigate("/colors") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }
-  ], [navigate]);
+  ], [navigate, weeklyPlan]);
   const visible = query ? new Fuse(commands, { keys: ["label", "hint"], threshold: 0.35 }).search(query).map((r) => r.item) : commands;
   function run(command: Command) {
     command.run();
