@@ -1,7 +1,8 @@
 import { Pause, Play, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTimer } from "@/lib/useTimer";
-import { DesktopOnlyNotice, PageHeader, formatClock } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, formatClock } from "@/components/ui";
 
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const LAST_KEY = "ttmanager.timer.last";

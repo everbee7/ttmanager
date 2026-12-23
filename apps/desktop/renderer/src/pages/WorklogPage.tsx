@@ -5,7 +5,8 @@ import type { WorklogStatus } from "@shared/contracts";
 import { deleteActivity, getSnapshot, hasDesktopRuntime, listActivity, updateSettings } from "@/lib/api";
 import { formatZoned, zonedNow } from "@/lib/datetime";
 import { buildDays, clip, dailyTotals, hourScale, mergeIntervals, totalMs, type DayBucket, type Interval } from "@/lib/worklog";
-import { DesktopOnlyNotice, OptionsPopover, PageHeader, Panel, SwitchRow, formatHours } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, OptionsPopover, Panel, SwitchRow, formatHours } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 const RANGES = [7, 14, 30] as const;

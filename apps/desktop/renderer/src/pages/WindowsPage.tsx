@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { captureHotkey, hotkeyParts, sameHotkey } from "@/lib/hotkeys";
-import { Choices, DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { Choices, DesktopOnlyNotice, Switch } from "@/components/ui";
 
 const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   pin: { label: "Pin on top", icon: Pin },
@@ -200,8 +201,10 @@ function HotkeyRow({ action, value, state, recording, usedBy, onRecord, onChange
   return (
     <div className="flex items-center gap-3 py-2">
       <Icon size={16} className={`shrink-0 text-muted ${action === "opacityDown" ? "opacity-50" : ""}`} />
-      <span className="min-w-0 flex-1 truncate text-[13px]">{label}</span>
-      {(problem || warning) && <span className="shrink-0 text-[12px] text-urgent">{problem || warning}</span>}
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate text-[13px]" title={label}>{label}</span>
+        {(problem || warning) && <span className="block truncate text-[11px] text-urgent" title={problem || warning}>{problem || warning}</span>}
+      </span>
       <button
         ref={buttonRef}
         className={`focus-ring flex h-8 min-w-[136px] items-center justify-center gap-1 rounded-[8px] border px-2 text-[12px] transition ${recording ? "border-accent bg-accent/10 text-accent" : warning ? "border-urgent/50 hover:bg-surface" : "border-line hover:bg-surface"}`}

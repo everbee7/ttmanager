@@ -8,7 +8,8 @@ import { zonedDateKey, zonedNow } from "@/lib/datetime";
 import { dateOfKey, timeLabel } from "@/lib/pickers";
 import { addDaysKey, currentItemId, dayItems, periodProblem, progressOf, weekDayKeys, weekGoals, weekLabel, weekLog, weekStartKey, type WeekLog } from "@/lib/plans";
 import { messageOf, toast } from "@/lib/toast";
-import { LoadError, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { LoadError } from "@/components/ui";
 import { TimeField } from "@/components/DateTimeFields";
 
 type View = "week" | "log";

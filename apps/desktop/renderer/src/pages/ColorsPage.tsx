@@ -5,7 +5,8 @@ import { COLOR_FORMATS, DEFAULT_WINDOW_TOOLS, type ColorFormat } from "@shared/c
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { formatColor, hsvToRgb, parseColor, readableOn, rgbToHex, rgbToHsv, shades, type Hsv, type Rgb } from "@/lib/color";
 import { hotkeyParts } from "@/lib/hotkeys";
-import { DesktopOnlyNotice, PageHeader, Panel } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, Panel } from "@/components/ui";
 
 const START: Rgb = { r: 255, g: 154, b: 31 };
 

@@ -3,35 +3,17 @@ import { AlertTriangle, AudioLines, FolderOpen, Mic, Monitor, MonitorSpeaker, Mu
 import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { DEFAULT_MEDIA_SETTINGS, type MediaSettings, type RecorderSettings, type RecorderState, type RecordingFile, type WindowToolsState } from "@shared/contracts";
+import { DEFAULT_MEDIA_SETTINGS, type MediaSettings, type RecorderSettings, type RecordingFile, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot } from "@/lib/api";
 import { fileUrl } from "@/lib/files";
 import { hotkeyParts } from "@/lib/hotkeys";
 import { formatBytes, formatElapsed } from "@/lib/recorderEngine";
 import { toast } from "@/lib/toast";
-import { DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
+import { useRecorderState } from "@/lib/useRecorderState";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, Switch } from "@/components/ui";
 
 type Filter = "all" | "video" | "audio";
-const IDLE: RecorderState = { status: "idle", kind: null, elapsedMs: 0, updatedAtMs: 0, micMuted: false, hasMic: false };
-
-/** The recorder's state, kept current, with a clock that runs while it records. */
-export function useRecorderState() {
-  const [state, setState] = useState<RecorderState>(IDLE);
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const bridge = window.tt?.recorder;
-    if (!bridge) return;
-    void bridge.state().then(setState).catch(() => undefined);
-    return bridge.onState(setState);
-  }, []);
-  useEffect(() => {
-    if (state.status !== "recording") return;
-    const timer = window.setInterval(() => setTick((value) => value + 1), 500);
-    return () => window.clearInterval(timer);
-  }, [state.status]);
-  const elapsedMs = state.status === "recording" ? state.elapsedMs + (Date.now() - state.updatedAtMs) : state.elapsedMs;
-  return { ...state, elapsedMs };
-}
 
 export function useMediaSettings() {
   const [settings, setSettings] = useState<MediaSettings>(DEFAULT_MEDIA_SETTINGS);
@@ -208,11 +190,13 @@ function StartCard({ icon, title, detail, hotkey, taken, disabled, onClick }: { 
   return (
     <button className="focus-ring group flex items-center gap-3.5 rounded-[14px] border border-line bg-panel p-4 text-left shadow-panel transition hover:border-accent/60 disabled:opacity-50 disabled:hover:border-line" disabled={disabled} onClick={onClick}>
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400 transition group-hover:bg-red-500 group-hover:text-white group-disabled:bg-red-500/10 group-disabled:text-red-400">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold">{title}</span>
-        <span className="block truncate text-[12px] text-muted">{detail}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="min-w-[132px] flex-1">
+          <span className="block text-[15px] font-semibold">{title}</span>
+          <span className="block truncate text-[12px] text-muted">{detail}</span>
+        </span>
+        <HotkeyKeys hotkey={hotkey} taken={taken} />
       </span>
-      <HotkeyKeys hotkey={hotkey} taken={taken} />
     </button>
   );
 }
