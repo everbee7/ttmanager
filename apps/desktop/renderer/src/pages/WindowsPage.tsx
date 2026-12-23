@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, Eye, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, StickyNote, Type, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, Eye, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, Search, StickyNote, Type, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { captureHotkey, hotkeyParts, sameHotkey } from "@/lib/hotkeys";
-import { DesktopOnlyNotice, PageHeader, Panel, Switch, SwitchRow } from "@/components/ui";
+import { Choices, DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
 
 const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   pin: { label: "Pin on top", icon: Pin },
@@ -32,7 +32,9 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   liveCaptions: { label: "Windows live captions", icon: Captions }
 };
 const WINDOW_GROUP: WindowAction[] = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot"];
-const SCREEN_GROUP: WindowAction[] = ["showApp", "lockApp", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "showNotes", "hideNotes", "toggleNotes"];
+const CAPTURE_GROUP: WindowAction[] = ["regionShot", "regionText", "pinShot", "colorPick"];
+const NOTES_GROUP: WindowAction[] = ["newNote", "showNotes", "hideNotes", "toggleNotes", "clipHistory"];
+const APP_GROUP: WindowAction[] = ["showApp", "lockApp"];
 const MEDIA_GROUP: WindowAction[] = ["recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"];
 const STEPS = [5, 10, 20, 25];
 
@@ -44,6 +46,7 @@ export function WindowsPage() {
   const [tools, setTools] = useState<WindowToolsSettings>(DEFAULT_WINDOW_TOOLS);
   const [state, setState] = useState<WindowToolsState | null>(null);
   const [recording, setRecording] = useState<WindowAction | null>(null);
+  const [query, setQuery] = useState("");
   const save = useMutation({
     mutationFn: updateSettings,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }),
@@ -75,8 +78,13 @@ export function WindowsPage() {
   const setHotkey = (action: WindowAction, accelerator: string) => change({ ...tools, hotkeys: { ...tools.hotkeys, [action]: accelerator } });
   const isDefault = WINDOW_ACTIONS.every((action) => sameHotkey(tools.hotkeys[action], DEFAULT_WINDOW_TOOLS.hotkeys[action]));
 
+  const wanted = query.trim().toLowerCase();
+  // The name of a tool finds it, and so do its keys.
+  const found = (action: WindowAction) => !wanted || ACTIONS[action].label.toLowerCase().includes(wanted) || tools.hotkeys[action].toLowerCase().replace(/\+/g, " ").includes(wanted.replace(/\+/g, " "));
+  const nothing = !WINDOW_ACTIONS.some(found);
+
   const rows = (actions: WindowAction[]) => (
-    <div className={`divide-y divide-line ${tools.enabled ? "" : "opacity-50"}`}>
+    <div className={`divide-y divide-line transition-opacity ${tools.enabled ? "" : "opacity-50"}`}>
       {actions.map((action) => (
         <HotkeyRow
           key={action}
@@ -91,12 +99,29 @@ export function WindowsPage() {
       ))}
     </div>
   );
+  /** A card of tools, with the options that go with them at its foot. */
+  const card = (title: string, icon: ReactNode, actions: WindowAction[], options?: ReactNode) => {
+    const shown = actions.filter(found);
+    if (!shown.length) return null;
+    return (
+      <section className="overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">
+        <h2 className="flex items-center gap-2 border-b border-line px-4 py-3 text-[14px] font-semibold"><span className="text-accent">{icon}</span>{title}</h2>
+        <div className="px-4 py-1">{rows(shown)}</div>
+        {options && !wanted && <div className="divide-y divide-line border-t border-line bg-surface/50 px-4">{options}</div>}
+      </section>
+    );
+  };
+  const option = (label: string, control: ReactNode) => <div className="flex min-h-[44px] items-center justify-between gap-4 py-1.5 text-[13px]"><span>{label}</span>{control}</div>;
 
   return (
     <div className="h-full overflow-auto p-5">
       <PageHeader title="Windows">
         {save.isError && <span className="text-[12px] text-urgent" title={save.error.message}>Not saved</span>}
         {!isDefault && <button className="focus-ring rounded-[10px] border border-line px-3 py-1.5 text-[13px] text-muted hover:bg-surface hover:text-ink" onClick={() => change({ ...tools, hotkeys: DEFAULT_WINDOW_TOOLS.hotkeys })}>Reset all</button>}
+        <label className="input flex !w-[240px] items-center gap-2 !py-1.5">
+          <Search size={14} className="shrink-0 text-muted" />
+          <input className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" type="search" aria-label="Search tools" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
         <label className="flex items-center gap-2 rounded-[10px] border border-line px-3 py-1.5 text-[13px]">
           Hotkeys
           <Switch label="Hotkeys" checked={tools.enabled} onChange={(enabled) => change({ ...tools, enabled })} />
@@ -105,31 +130,19 @@ export function WindowsPage() {
 
       {!desktop && <DesktopOnlyNotice />}
 
-      <div className="grid max-w-[1080px] grid-cols-2 items-start gap-4">
-        <Panel title="Focused window">
-          {rows(WINDOW_GROUP)}
-          <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[13px]">
-            <span>Opacity step</span>
-            <div className="flex rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label="Opacity step">
-              {STEPS.map((step) => (
-                <button key={step} className={`focus-ring rounded-[8px] px-2.5 py-1 text-[12px] tabular-nums ${tools.opacityStep === step ? "bg-accent font-semibold text-surface" : "text-muted hover:text-ink"}`} aria-pressed={tools.opacityStep === step} onClick={() => change({ ...tools, opacityStep: step })}>
-                  {step}%
-                </button>
-              ))}
-            </div>
+      {nothing ? <p className="rounded-[12px] border border-dashed border-line p-6 text-center text-[13px] text-muted">Nothing found</p> : (
+        <div className="grid max-w-[1160px] items-start gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
+            {card("Focused window", <AppWindow size={16} />, WINDOW_GROUP, option("Opacity step", <Choices label="Opacity step" value={tools.opacityStep} onChange={(opacityStep) => change({ ...tools, opacityStep })} options={STEPS.map((value) => ({ value, label: `${value}%` }))} />))}
+            {card("TT Manager", <Lock size={16} />, APP_GROUP)}
           </div>
-        </Panel>
-
-        <Panel title="Screen">
-          {rows(SCREEN_GROUP)}
-          <div className="mt-3 border-t border-line pt-2">
-            <SwitchRow label="Hide tool windows from screen capture" checked={tools.hideFromCapture} onChange={(hideFromCapture) => change({ ...tools, hideFromCapture })} />
-            <SwitchRow label="Keep clipboard history" checked={tools.clipboardHistory} onChange={(clipboardHistory) => change({ ...tools, clipboardHistory })} />
+          <div className="space-y-4">
+            {card("Capture", <Crop size={16} />, CAPTURE_GROUP, option("Hide tool windows from screen capture", <Switch label="Hide tool windows from screen capture" checked={tools.hideFromCapture} onChange={(hideFromCapture) => change({ ...tools, hideFromCapture })} />))}
+            {card("Notes and clipboard", <StickyNote size={16} />, NOTES_GROUP, option("Keep clipboard history", <Switch label="Keep clipboard history" checked={tools.clipboardHistory} onChange={(clipboardHistory) => change({ ...tools, clipboardHistory })} />))}
+            {card("Record and transcribe", <Video size={16} />, MEDIA_GROUP)}
           </div>
-        </Panel>
-
-        <Panel title="Record and transcribe">{rows(MEDIA_GROUP)}</Panel>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

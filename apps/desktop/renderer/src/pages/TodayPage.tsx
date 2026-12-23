@@ -204,15 +204,15 @@ function setupRows(settings: AppSettings): SetupRow[] {
   const hidden = [settings.hideAlertsFromCapture && "alerts", tools.hideFromCapture && "tools"].filter(Boolean).join(" and ");
   const tray = [settings.closeToTray && "on close", settings.minimizeToTray && "on minimize"].filter(Boolean).join(", ");
   return [
-    { icon: <Globe size={15} />, label: "Timezone", value: settings.defaultTimezone, to: "/settings" },
-    { icon: <Palette size={15} />, label: "Appearance", value: `${settings.theme[0].toUpperCase()}${settings.theme.slice(1)} · ${settings.timeFormat === "24h" ? "24-hour" : "12-hour"}`, to: "/settings" },
-    { icon: <Bell size={15} />, label: "Notifications", value: !settings.notificationsEnabled ? "Off" : alerts ? `On · ${alerts}` : "On · none chosen", on: settings.notificationsEnabled && Boolean(alerts), to: "/settings" },
-    { icon: <Moon size={15} />, label: "Quiet hours", value: settings.quietHoursEnabled ? `${settings.quietHoursStart} – ${settings.quietHoursEnd}` : "Off", on: settings.quietHoursEnabled, to: "/settings" },
+    { icon: <Globe size={15} />, label: "Timezone", value: settings.defaultTimezone, to: "/settings?section=appearance" },
+    { icon: <Palette size={15} />, label: "Appearance", value: `${settings.theme[0].toUpperCase()}${settings.theme.slice(1)} · ${settings.timeFormat === "24h" ? "24-hour" : "12-hour"}`, to: "/settings?section=appearance" },
+    { icon: <Bell size={15} />, label: "Notifications", value: !settings.notificationsEnabled ? "Off" : alerts ? `On · ${alerts}` : "On · none chosen", on: settings.notificationsEnabled && Boolean(alerts), to: "/settings?section=notifications" },
+    { icon: <Moon size={15} />, label: "Quiet hours", value: settings.quietHoursEnabled ? `${settings.quietHoursStart} – ${settings.quietHoursEnd}` : "Off", on: settings.quietHoursEnabled, to: "/settings?section=notifications" },
     { icon: <BellRing size={15} />, label: "Reminders", value: reminders.length ? `${remindersOn} of ${reminders.length} on` : "None", on: remindersOn > 0, to: "/reminders" },
     { icon: <Activity size={15} />, label: "Work log", value: settings.activityTrackingEnabled ? `Tracking · idle after ${settings.activityIdleMinutes} min` : "Off", on: settings.activityTrackingEnabled, to: "/worklog" },
     { icon: <AppWindow size={15} />, label: "Window hotkeys", value: tools.enabled ? `${hotkeys} active` : "Off", on: tools.enabled && hotkeys > 0, to: "/windows" },
     { icon: <ClipboardList size={15} />, label: "Clipboard history", value: tools.clipboardHistory ? "On" : "Off", on: tools.clipboardHistory, to: "/windows" },
-    { icon: <EyeOff size={15} />, label: "Hidden from screen capture", value: hidden ? hidden[0].toUpperCase() + hidden.slice(1) : "Off", on: Boolean(hidden), to: "/settings" },
+    { icon: <EyeOff size={15} />, label: "Hidden from screen capture", value: hidden ? hidden[0].toUpperCase() + hidden.slice(1) : "Off", on: Boolean(hidden), to: "/windows" },
     { icon: <Power size={15} />, label: "Start with Windows", value: settings.startWithWindows ? "On" : "Off", on: settings.startWithWindows, to: "/settings" },
     { icon: <AppWindow size={15} />, label: "Keep in tray", value: tray ? tray[0].toUpperCase() + tray.slice(1) : "Off", on: Boolean(tray), to: "/settings" }
   ];

@@ -1,20 +1,43 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { canShowInFolder, clearData, createTaskType, deleteTaskType, getSnapshot, restoreDataFile, saveDataFile, showInFolder, updateSettings, updateTaskType } from "@/lib/api";
-import { useEffect, useState } from "react";
-import type { AppSettings, DataTransferResult, TaskType } from "@shared/contracts";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import type { AppSettings, DataTransferResult, Snapshot, TaskType } from "@shared/contracts";
 import { timezones } from "@/lib/timezones";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LockSettings } from "@/components/AppLock";
 import { UpdateSettings } from "@/components/UpdateSettings";
 import { TimeField } from "@/components/DateTimeFields";
-import { CheckCircle2, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Trash2, TriangleAlert, X } from "lucide-react";
+import { Choices, SettingCard, SettingRow, SettingSwitch } from "@/components/ui";
+import { Bell, CheckCircle2, Database, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Lock, Monitor, Moon, Palette, Plus, RefreshCw, SlidersHorizontal, Sun, Tags, Trash2, TriangleAlert, X } from "lucide-react";
+
+const SECTIONS = [
+  { id: "general", label: "General", icon: SlidersHorizontal },
+  { id: "appearance", label: "Appearance and time", icon: Palette },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "types", label: "Task types", icon: Tags },
+  { id: "lock", label: "App lock", icon: Lock },
+  { id: "updates", label: "Version and updates", icon: RefreshCw },
+  { id: "data", label: "Data", icon: Database }
+];
 
 export function SettingsPage() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot });
   const [newTypeName, setNewTypeName] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
-  const save = useMutation({ mutationFn: updateSettings, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
+  const save = useMutation({
+    mutationFn: updateSettings,
+    // A setting changes at once; one that could not be saved goes back.
+    onMutate: async (change: Partial<AppSettings>) => {
+      await qc.cancelQueries({ queryKey: ["snapshot"] });
+      const before = qc.getQueryData<Snapshot>(["snapshot"]);
+      if (before) qc.setQueryData<Snapshot>(["snapshot"], { ...before, settings: { ...before.settings, ...change } });
+      return { before };
+    },
+    onError: (_error, _change, context) => { if (context?.before) qc.setQueryData(["snapshot"], context.before); },
+    onSettled: () => { if (qc.isMutating() === 1) void qc.invalidateQueries({ queryKey: ["snapshot"] }); }
+  });
   const addType = useMutation({ mutationFn: createTaskType, onSuccess: () => { setNewTypeName(""); qc.invalidateQueries({ queryKey: ["snapshot"] }); } });
   const saveType = useMutation({ mutationFn: updateTaskType, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const removeType = useMutation({ mutationFn: deleteTaskType, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
@@ -29,107 +52,136 @@ export function SettingsPage() {
   });
   const clearMutation = useMutation({ mutationFn: clearData, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const settings = data?.settings;
-  const [timeDraft, setTimeDraft] = useState<Pick<AppSettings, "defaultTimezone" | "snapIntervalMinutes" | "timeFormat">>({
-    defaultTimezone: "America/Denver",
-    snapIntervalMinutes: 15,
-    timeFormat: "12h"
-  });
-  useEffect(() => {
-    if (!settings) return;
-    setTimeDraft({
-      defaultTimezone: settings.defaultTimezone,
-      snapIntervalMinutes: settings.snapIntervalMinutes,
-      timeFormat: settings.timeFormat
-    });
-  }, [settings?.defaultTimezone, settings?.snapIntervalMinutes, settings?.timeFormat]);
-  const timeChanged = Boolean(settings && (
-    timeDraft.defaultTimezone !== settings.defaultTimezone ||
-    timeDraft.snapIntervalMinutes !== settings.snapIntervalMinutes ||
-    timeDraft.timeFormat !== settings.timeFormat
-  ));
+  const [params, setParams] = useSearchParams();
+  const sections = SECTIONS.filter((item) => (item.id !== "lock" || window.tt?.lock) && (item.id !== "updates" || window.tt?.updates));
+  const section = sections.find((item) => item.id === params.get("section")) ?? sections[0];
   return (
-    <div className="h-full overflow-auto p-5">
-      <h1 className="text-[26px] font-semibold">Settings</h1>
-      <div className="mt-5 grid grid-cols-2 gap-4">
-        <Panel title="General">
-          <Toggle label="Start with Windows" checked={!!settings?.startWithWindows} onChange={(value) => save.mutate({ startWithWindows: value })} />
-          <Toggle label="Minimize to tray" checked={settings?.minimizeToTray !== false} onChange={(value) => save.mutate({ minimizeToTray: value })} />
-          <Toggle label="Close button hides to tray" checked={settings?.closeToTray !== false} onChange={(value) => save.mutate({ closeToTray: value })} />
-        </Panel>
-        <Panel title="Appearance">
-          <label className="block text-[13px] text-muted">Theme</label>
-          <select className="input mt-1" value={settings?.theme ?? "system"} onChange={(e) => save.mutate({ theme: e.target.value as "light" | "dark" | "system" })}>
-            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-          </select>
-        </Panel>
-        <Panel title="Time">
-          <label className="block text-[13px] text-muted">Default timezone</label>
-          <select className="input mt-1" value={timeDraft.defaultTimezone} onChange={(e) => setTimeDraft({ ...timeDraft, defaultTimezone: e.target.value })}>
-            {timezones.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
-          </select>
-          <label className="mt-3 block text-[13px] text-muted">Snap interval</label>
-          <select className="input mt-1" value={timeDraft.snapIntervalMinutes} onChange={(e) => setTimeDraft({ ...timeDraft, snapIntervalMinutes: Number(e.target.value) as 5 | 10 | 15 | 30 | 60 })}>
-            {[5, 10, 15, 30, 60].map((value) => <option key={value} value={value}>{value} minutes</option>)}
-          </select>
-          <label className="mt-3 block text-[13px] text-muted">Format</label>
-          <select className="input mt-1" value={timeDraft.timeFormat} onChange={(e) => setTimeDraft({ ...timeDraft, timeFormat: e.target.value as "12h" | "24h" })}>
-            <option value="12h">12-hour time</option>
-            <option value="24h">24-hour time</option>
-          </select>
-          <div className="mt-4 flex items-center gap-3">
+    <div className="flex h-full min-h-0">
+      <nav aria-label="Settings" className="scroll-smooth-ui w-[220px] shrink-0 overflow-auto border-r border-line p-4">
+        <h1 className="mb-4 px-2 text-[22px] font-semibold">Settings</h1>
+        <div className="space-y-1">
+          {sections.map(({ id, label, icon: Icon }) => (
             <button
-              className="focus-ring rounded-[10px] bg-accent px-4 py-2 text-[13px] font-semibold text-surface disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!timeChanged || save.isPending}
-              onClick={() => save.mutate(timeDraft)}
+              key={id}
+              className={`focus-ring flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[13px] transition ${section.id === id ? "bg-surface font-medium text-ink" : "text-muted hover:bg-surface/60 hover:text-ink"}`}
+              aria-current={section.id === id ? "page" : undefined}
+              onClick={() => setParams({ section: id }, { replace: true })}
             >
-              Save time settings
+              <Icon size={16} className={`shrink-0 ${section.id === id ? "text-accent" : ""}`} />
+              <span className="truncate">{label}</span>
             </button>
-            {save.isPending && <span className="text-[12px] text-muted">Saving...</span>}
-            {timeChanged && !save.isPending && <span className="text-[12px] text-current">Unsaved changes</span>}
+          ))}
+        </div>
+      </nav>
+      <div className="scroll-smooth-ui min-w-0 flex-1 overflow-auto p-6">
+        <div key={section.id} className="anim-fade max-w-[720px] space-y-5">
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <h2 className="text-[18px] font-semibold">{section.label}</h2>
+            {save.isError && <span className="text-[12px] text-urgent" role="alert" title={save.error.message}>Not saved</span>}
           </div>
-        </Panel>
-        <Panel title="Notifications">
-          <Toggle label="Enable notifications" checked={settings?.notificationsEnabled !== false} onChange={(value) => save.mutate({ notificationsEnabled: value })} />
-          <Toggle label="Period-start notifications" checked={settings?.periodNotifications !== false} onChange={(value) => save.mutate({ periodNotifications: value })} />
-          <Toggle label="Task reminders" checked={settings?.taskNotifications !== false} onChange={(value) => save.mutate({ taskNotifications: value })} />
-          <Toggle label="Quiet hours" checked={!!settings?.quietHoursEnabled} onChange={(value) => save.mutate({ quietHoursEnabled: value })} />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-[13px] text-muted">Quiet start<TimeField className="mt-1" label="Quiet start" step={30} value={settings?.quietHoursStart ?? "22:00"} onChange={(quietHoursStart) => save.mutate({ quietHoursStart })} /></label>
-            <label className="block text-[13px] text-muted">Quiet end<TimeField className="mt-1" label="Quiet end" step={30} value={settings?.quietHoursEnd ?? "07:00"} onChange={(quietHoursEnd) => save.mutate({ quietHoursEnd })} /></label>
-          </div>
-          <label className="mt-3 block text-[13px] text-muted">Default snooze</label>
-          <select className="input mt-1" value={settings?.defaultSnoozeMinutes ?? 15} onChange={(event) => save.mutate({ defaultSnoozeMinutes: Number(event.target.value) })}>
-            {[5, 10, 15, 30, 60].map((value) => <option key={value} value={value}>{value} minutes</option>)}
-          </select>
-        </Panel>
-        <Panel title="Task Types">
-          <div className="space-y-2">
-            {(data?.taskTypes ?? []).map((type) => <TaskTypeRow key={type.id} type={type} onSave={(payload) => saveType.mutate(payload)} onDelete={(id) => removeType.mutate(id)} />)}
-          </div>
-          <form className="mt-3 flex gap-2" onSubmit={(event) => {
-            event.preventDefault();
-            if (newTypeName.trim()) addType.mutate({ name: newTypeName.trim(), color: "#2563eb", icon: "tag" });
-          }}>
-            <input className="input" value={newTypeName} onChange={(event) => setNewTypeName(event.target.value)} placeholder="New task type" />
-            <button className="rounded-[10px] bg-ink px-3 py-2 text-white">Add</button>
-          </form>
-          {(addType.isError || saveType.isError || removeType.isError) && <p className="mt-3 text-[13px] text-urgent">Task type change failed. Check for duplicate names.</p>}
-        </Panel>
-        {window.tt?.lock && <Panel title="App lock"><LockSettings /></Panel>}
-        {window.tt?.updates && <Panel title="Version and updates"><UpdateSettings /></Panel>}
-        <Panel title="Data">
-          <div className="flex flex-wrap gap-2">
-            <DataButton icon={DatabaseBackup} label="Back up" primary action="backup" mutation={transferMutation} />
-            <DataButton icon={History} label="Restore" action="restore" mutation={transferMutation} disabled={!canShowInFolder()} />
-            <DataButton icon={FileJson} label="Export JSON" action="json" mutation={transferMutation} />
-            <DataButton icon={FileSpreadsheet} label="Export CSV" action="csv" mutation={transferMutation} />
-          </div>
-          {transfer && <TransferStatus action={transfer.action} result={transfer.result} onDismiss={() => setTransfer(null)} />}
-          <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="text-[13px]">{clearMutation.isSuccess ? "Data cleared" : clearMutation.isError ? <span className="text-urgent">{(clearMutation.error as Error).message}</span> : "Format data"}</span>
-            <button className="focus-ring rounded-[10px] border border-urgent/40 px-3 py-1.5 text-[13px] text-urgent hover:bg-urgent/10" onClick={() => setConfirmClear(true)}>Format...</button>
-          </div>
-        </Panel>
+
+          {section.id === "general" && (
+            <>
+              <SettingCard title="App">
+                <SettingSwitch label="Start with Windows" checked={!!settings?.startWithWindows} onChange={(value) => save.mutate({ startWithWindows: value })} />
+                <SettingSwitch label="Minimize to tray" checked={settings?.minimizeToTray !== false} onChange={(value) => save.mutate({ minimizeToTray: value })} />
+                <SettingSwitch label="Close button hides to tray" checked={settings?.closeToTray !== false} onChange={(value) => save.mutate({ closeToTray: value })} />
+              </SettingCard>
+              <SettingCard title="Menu">
+                <SettingSwitch label="Weekly plan" checked={!!settings?.showWeeklyPlan} onChange={(value) => save.mutate({ showWeeklyPlan: value })} />
+              </SettingCard>
+            </>
+          )}
+
+          {section.id === "appearance" && (
+            <>
+              <SettingCard title="Look">
+                <SettingRow label="Theme">
+                  <Choices label="Theme" value={settings?.theme} onChange={(theme) => save.mutate({ theme })} options={[
+                    { value: "system", label: <><Monitor size={14} /> System</> },
+                    { value: "light", label: <><Sun size={14} /> Light</> },
+                    { value: "dark", label: <><Moon size={14} /> Dark</> }
+                  ]} />
+                </SettingRow>
+              </SettingCard>
+              <SettingCard title="Time">
+                <SettingRow label="Timezone">
+                  <select className="input !w-[240px]" aria-label="Timezone" value={settings?.defaultTimezone ?? ""} onChange={(event) => save.mutate({ defaultTimezone: event.target.value })}>
+                    {(settings && !timezones.includes(settings.defaultTimezone) ? [settings.defaultTimezone, ...timezones] : timezones).map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
+                  </select>
+                </SettingRow>
+                <SettingRow label="Clock">
+                  <Choices label="Clock" value={settings?.timeFormat} onChange={(timeFormat) => save.mutate({ timeFormat })} options={[{ value: "12h", label: "12-hour" }, { value: "24h", label: "24-hour" }]} />
+                </SettingRow>
+                <SettingRow label="Timeline step">
+                  <Choices label="Timeline step" value={settings?.snapIntervalMinutes} onChange={(snapIntervalMinutes) => save.mutate({ snapIntervalMinutes })} options={([5, 10, 15, 30, 60] as const).map((value) => ({ value, label: `${value} min` }))} />
+                </SettingRow>
+              </SettingCard>
+            </>
+          )}
+
+          {section.id === "notifications" && (
+            <>
+              <SettingCard title="Alerts">
+                <SettingSwitch label="Notifications" checked={settings?.notificationsEnabled !== false} onChange={(value) => save.mutate({ notificationsEnabled: value })} />
+                {settings?.notificationsEnabled !== false && <SettingSwitch label="Start of a time period" checked={settings?.periodNotifications !== false} onChange={(value) => save.mutate({ periodNotifications: value })} />}
+                {settings?.notificationsEnabled !== false && <SettingSwitch label="Task reminders" checked={settings?.taskNotifications !== false} onChange={(value) => save.mutate({ taskNotifications: value })} />}
+                <SettingRow label="Snooze">
+                  <Choices label="Snooze" value={settings?.defaultSnoozeMinutes} onChange={(defaultSnoozeMinutes) => save.mutate({ defaultSnoozeMinutes })} options={[5, 10, 15, 30, 60].map((value) => ({ value, label: `${value} min` }))} />
+                </SettingRow>
+              </SettingCard>
+              <SettingCard title="Quiet hours">
+                <SettingSwitch label="Quiet hours" checked={!!settings?.quietHoursEnabled} onChange={(value) => save.mutate({ quietHoursEnabled: value })} />
+                {settings?.quietHoursEnabled && (
+                  <>
+                    <SettingRow label="From"><TimeField className="w-[150px]" label="Quiet start" step={30} value={settings.quietHoursStart} onChange={(quietHoursStart) => save.mutate({ quietHoursStart })} /></SettingRow>
+                    <SettingRow label="Until"><TimeField className="w-[150px]" label="Quiet end" step={30} value={settings.quietHoursEnd} onChange={(quietHoursEnd) => save.mutate({ quietHoursEnd })} /></SettingRow>
+                  </>
+                )}
+              </SettingCard>
+            </>
+          )}
+
+          {section.id === "types" && (
+            <>
+              <SettingCard>
+                {(data?.taskTypes ?? []).map((type) => <TaskTypeRow key={type.id} type={type} onSave={(payload) => saveType.mutate(payload)} onDelete={(id) => removeType.mutate(id)} />)}
+                <form className="flex gap-2 p-3" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (newTypeName.trim()) addType.mutate({ name: newTypeName.trim(), color: "#2563eb", icon: "tag" });
+                }}>
+                  <input className="input" value={newTypeName} onChange={(event) => setNewTypeName(event.target.value)} placeholder="New task type" aria-label="New task type" />
+                  <button className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-accent px-3 py-2 text-[13px] font-semibold text-surface disabled:opacity-50" disabled={!newTypeName.trim() || addType.isPending}><Plus size={15} /> Add</button>
+                </form>
+              </SettingCard>
+              {(addType.isError || saveType.isError || removeType.isError) && <p className="text-[13px] text-urgent" role="alert">Task type change failed. Check for duplicate names.</p>}
+            </>
+          )}
+
+          {section.id === "lock" && <SettingCard><div className="p-4"><LockSettings /></div></SettingCard>}
+          {section.id === "updates" && <UpdateSettings />}
+
+          {section.id === "data" && (
+            <>
+              <SettingCard>
+                <SettingRow label="Backup">
+                  <DataButton icon={History} label="Restore" action="restore" mutation={transferMutation} disabled={!canShowInFolder()} />
+                  <DataButton icon={DatabaseBackup} label="Back up" primary action="backup" mutation={transferMutation} />
+                </SettingRow>
+                <SettingRow label="Export">
+                  <DataButton icon={FileJson} label="JSON" action="json" mutation={transferMutation} />
+                  <DataButton icon={FileSpreadsheet} label="CSV" action="csv" mutation={transferMutation} />
+                </SettingRow>
+              </SettingCard>
+              {transfer && <TransferStatus action={transfer.action} result={transfer.result} onDismiss={() => setTransfer(null)} />}
+              <SettingCard>
+                <SettingRow label={clearMutation.isSuccess ? "Data cleared" : clearMutation.isError ? <span className="text-urgent">{(clearMutation.error as Error).message}</span> : "Delete all data"}>
+                  <button className="focus-ring inline-flex items-center gap-2 rounded-[10px] border border-urgent/40 px-3 py-2 text-[13px] text-urgent hover:bg-urgent/10" onClick={() => setConfirmClear(true)}><Trash2 size={15} /> Delete...</button>
+                </SettingRow>
+              </SettingCard>
+            </>
+          )}
+        </div>
       </div>
       <ConfirmDialog
         open={confirmClear}
@@ -142,31 +194,10 @@ export function SettingsPage() {
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="rounded-[14px] border border-line bg-panel p-4 shadow-panel"><h2 className="mb-4 text-[16px] font-semibold">{title}</h2>{children}</section>;
-}
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="mb-3 flex items-center justify-between gap-3 rounded-[12px] border border-line bg-surface px-3 py-2 text-[14px]">
-      <span>{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        className={`focus-ring relative h-6 w-11 shrink-0 rounded-full border transition ${checked ? "border-accent bg-accent" : "border-line bg-panel"}`}
-        onClick={() => onChange(!checked)}
-      >
-        <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-ink shadow-sm transition-transform ${checked ? "translate-x-5" : "translate-x-0"}`} />
-      </button>
-    </label>
-  );
-}
-
 function TaskTypeRow({ type, onSave, onDelete }: { type: TaskType; onSave: (type: TaskType) => void; onDelete: (id: string) => void }) {
   const [draft, setDraft] = useState(type);
   return (
-    <div className="grid grid-cols-[28px_minmax(0,1fr)_84px_36px] items-center gap-2 rounded-[12px] border border-line p-2">
+    <div className="grid grid-cols-[28px_minmax(0,1fr)_84px_36px] items-center gap-2 px-4 py-2">
       <input aria-label={`${type.name} color`} type="color" className="h-7 w-7 rounded border border-line bg-surface p-0.5" value={draft.color} onChange={(event) => {
         const next = { ...draft, color: event.target.value };
         setDraft(next);
@@ -211,7 +242,7 @@ function TransferStatus({ action, result, onDismiss }: { action: DataAction; res
   const file = result.status === "saved" || result.status === "restored" ? result.path : "";
   const reveal = result.status === "saved" ? result.path : result.status === "restored" ? result.safetyBackupPath : "";
   return (
-    <div className={`mt-3 flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] ${failed ? "bg-urgent/10" : "bg-green-500/10"}`} role={failed ? "alert" : "status"}>
+    <div className={`flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] ${failed ? "bg-urgent/10" : "bg-green-500/10"}`} role={failed ? "alert" : "status"}>
       {failed ? <TriangleAlert size={15} className="shrink-0 text-urgent" /> : <CheckCircle2 size={15} className="shrink-0 text-green-400" />}
       <span className="shrink-0 font-medium">{failed ? "Failed" : ACTION_DONE[action]}</span>
       <span className="min-w-0 flex-1 truncate text-muted" title={failed ? result.message : file}>{failed ? result.message : file.split(/[\\/]/).pop()}</span>

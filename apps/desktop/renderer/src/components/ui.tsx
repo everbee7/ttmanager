@@ -52,6 +52,44 @@ export function SwitchRow({ label, checked, onChange }: { label: string; checked
   );
 }
 
+/** One setting: its name at the left, its control at the right. */
+export function SettingRow({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-[52px] items-center justify-between gap-6 px-4 py-2 text-[14px]">
+      <span className="min-w-0">{label}</span>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+/** A setting that is on or off. */
+export function SettingSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
+  return <SettingRow label={label}><Switch label={label} checked={checked} onChange={onChange} /></SettingRow>;
+}
+
+/** Rows of settings that belong together, in one card. */
+export function SettingCard({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section>
+      {title && <h3 className="mb-2 px-1 text-[13px] font-semibold text-muted">{title}</h3>}
+      <div className="divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-panel shadow-panel">{children}</div>
+    </section>
+  );
+}
+
+/** A few choices side by side, one of them picked. */
+export function Choices<T extends string | number>({ label, options, value, onChange }: { label: string; options: { value: T; label: ReactNode }[]; value: T | undefined; onChange: (value: T) => void }) {
+  return (
+    <div className="flex rounded-[10px] border border-line bg-surface p-0.5" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button key={option.value} type="button" className={`focus-ring inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1 text-[13px] tabular-nums transition ${value === option.value ? "bg-accent font-semibold text-surface" : "text-muted hover:text-ink"}`} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Gear button that opens a small panel of page options. */
 export function OptionsPopover({ label, children }: { label: string; children: ReactNode }) {
   return (
