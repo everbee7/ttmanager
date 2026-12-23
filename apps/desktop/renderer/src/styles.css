@@ -229,3 +229,10 @@ button, a, [role="button"], [role="switch"], select, summary { transition: backg
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* The window of a ringing alarm. */
+.alarm-handle { -webkit-app-region: drag; }
+@keyframes alarm-pulse { from { box-shadow: 0 0 0 0 hsl(var(--accent) / 0.45); } to { box-shadow: 0 0 0 22px hsl(var(--accent) / 0); } }
+.alarm-pulse { animation: alarm-pulse 1.4s ease-out infinite; }
+@keyframes alarm-shake { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
+.alarm-shake { animation: alarm-shake 1.4s ease-in-out infinite; }
