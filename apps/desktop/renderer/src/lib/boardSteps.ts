@@ -95,6 +95,23 @@ export function insertStep(steps: BoardStep[], step: BoardStep): BoardStep[] {
   return [...steps.slice(0, doneIndex), step, ...steps.slice(doneIndex)];
 }
 
+/** Puts columns that were deleted back where they were, keeping what has changed since. */
+export function returnSteps(current: BoardStep[], before: BoardStep[], ids: string[]): BoardStep[] {
+  const next = [...current];
+  before.forEach((step, index) => {
+    if (ids.includes(step.id) && !next.some((item) => item.id === step.id)) next.splice(Math.min(index, next.length), 0, step);
+  });
+  return next;
+}
+
+/** Puts cards into a column at a place, given what the column shows now. The result is the new order of that column. */
+export function placeCards(shown: string[], ids: string[], targetIndex: number): string[] {
+  const moving = new Set(ids);
+  const before = shown.slice(0, targetIndex).filter((id) => !moving.has(id));
+  const after = shown.slice(targetIndex).filter((id) => !moving.has(id));
+  return [...before, ...ids, ...after];
+}
+
 export function moveStep(steps: BoardStep[], stepID: string, targetIndex: number): BoardStep[] {
   const from = steps.findIndex((step) => step.id === stepID);
   if (from === -1) return steps;
