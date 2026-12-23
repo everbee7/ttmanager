@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { snapBox } from "../../../electron/src/snap";
+import { homeNear, snapBox } from "../../../electron/src/snap";
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 };
 const box = (x: number, y: number, width = 280, height = 260) => ({ x, y, width, height });
@@ -36,5 +36,33 @@ describe("snapBox", () => {
 
   it("works without a screen", () => {
     expect(snapBox(box(5, 8), [], null)).toEqual({ x: 5, y: 8 });
+  });
+
+  it("keeps the room of a layout between boxes and to the screen", () => {
+    expect(snapBox(box(390, 104), [box(100, 100)], area, 12, 8)).toEqual({ x: 388, y: 100 });
+    expect(snapBox(box(3, 775), [], area, 12, 8)).toEqual({ x: 8, y: 772 });
+  });
+});
+
+describe("homeNear", () => {
+  const home = { x: 100, y: 100, reach: 40 };
+  const far = { x: 900, y: 500 };
+
+  it("lands a box that comes close exactly on its place", () => {
+    expect(homeNear(box(120, 85), [home], [], far, 800)).toEqual({ x: 100, y: 100 });
+    expect(homeNear(box(160, 100), [home], [], far, 800)).toBeNull();
+  });
+
+  it("takes the closest of two places", () => {
+    expect(homeNear(box(128, 100), [home, { ...home, x: 135 }], [], far, 800)).toEqual({ x: 135, y: 100 });
+  });
+
+  it("skips a place another box holds", () => {
+    expect(homeNear(box(120, 85), [home], [box(104, 100)], far, 800)).toBeNull();
+  });
+
+  it("does not hold a box back that is only moved a little", () => {
+    expect(homeNear(box(115, 100), [home], [], { x: 100, y: 100 }, 15)).toBeNull();
+    expect(homeNear(box(115, 100), [home], [], { x: 100, y: 100 }, 300)).toEqual({ x: 100, y: 100 });
   });
 });

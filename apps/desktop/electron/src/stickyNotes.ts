@@ -1,8 +1,8 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { snapBox } from "./snap";
-import { arrangeBoxes, NOTE_LAYOUTS, type NoteLayout } from "./noteLayouts";
+import { homeNear, snapBox, type Home } from "./snap";
+import { arrangeBoxes, LAYOUT_GAP, NOTE_LAYOUTS, type NoteLayout } from "./noteLayouts";
 
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
@@ -48,6 +48,12 @@ const MAX_NEW_SIZE = { width: 900, height: 900 };
 /** A rolled-up note is only its title bar: the same height as the bar of an open note. */
 const BAR_HEIGHT = 40;
 const DRAG_LIMIT_MS = 120_000;
+/** How close a dragged note has to come to its place in the layout, or to one it left, to land on it. */
+const SLOT_REACH = 40;
+const LEFT_REACH = 28;
+/** A note that stayed this long somewhere remembers the place when it is dragged away. */
+const SETTLED_MS = 30_000;
+const LEFT_PLACES = 2;
 const PAPER: Record<string, string> = { yellow: "#FDF3B4", orange: "#FFE0B8", red: "#FFD2CC", pink: "#FBD3E0", purple: "#E3D7FA", blue: "#CFE6FB", teal: "#C5EEEA", green: "#D3F2C4", lime: "#E6F5B5", brown: "#EBDCCB", gray: "#E7E9EE", white: "#FFFFFF" };
 /** The paper of a note: a named one, or a colour of the user's own. */
 const paperColor = (color: string) => (/^#[0-9a-f]{6}$/i.test(color) ? color : PAPER[color] ?? PAPER.yellow);
@@ -89,6 +95,11 @@ export class StickyNotes {
   private saving = new Map<string, Promise<void>>();
   /** Where the notes were before they were last arranged, to put them back. */
   private before: Map<string, { bounds: Rectangle; full: number | null }> | null = null;
+  /** The places of the last arrangement, by the note each was made for. */
+  private slots = new Map<string, { x: number; y: number; width: number }>();
+  /** The last places each note was dragged away from, and when each note was last put down. */
+  private left = new Map<string, { x: number; y: number }[]>();
+  private putDown = new Map<string, number>();
 
   constructor(
     private backend: Backend,
@@ -296,6 +307,10 @@ export class StickyNotes {
       }
       win.emit("moved");
     });
+    this.slots = new Map(shown.map(([id], index) => [id, { x: next[index].x, y: next[index].y, width: next[index].width }]));
+    this.left.clear();
+    this.putDown.clear();
+    this.saveState();
     this.options.desktopChanged(this.desktop());
     return shown.length;
   }
@@ -322,6 +337,10 @@ export class StickyNotes {
       win.emit("moved");
       moved += 1;
     }
+    this.slots.clear();
+    this.left.clear();
+    this.putDown.clear();
+    this.saveState();
     this.options.desktopChanged(this.desktop());
     return moved;
   }
@@ -442,6 +461,8 @@ export class StickyNotes {
     if (this.menu?.id === id) this.closeMenu();
     this.windows.delete(id);
     this.rolled.delete(id);
+    this.left.delete(id);
+    this.putDown.delete(id);
     const listed = this.order.includes(id);
     this.order = this.order.filter((one) => one !== id);
     if (this.closed.delete(id) || listed) this.saveState();
@@ -481,21 +502,39 @@ export class StickyNotes {
     const from = win.getBounds();
     const grab = screen.getCursorScreenPoint();
     const started = Date.now();
+    const homes = this.homesOf(id, from.width);
+    if (started - (this.putDown.get(id) ?? 0) >= SETTLED_MS) this.remember(id, from);
+    let farthest = 0;
     this.drags.set(id, setInterval(() => {
       // A drag whose end was never reported must not hold on to the note.
       if (win.isDestroyed() || Date.now() - started > DRAG_LIMIT_MS) return this.dragEnd(id);
       const at = screen.getCursorScreenPoint();
-      // Near the side of the screen or of another note, the note jumps onto it: notes line up without pixel-exact dragging.
-      const { x, y } = snapBox(
-        { x: from.x + at.x - grab.x, y: from.y + at.y - grab.y, width: from.width, height: from.height },
-        this.othersOnScreen(id),
-        screen.getDisplayNearestPoint(at).workArea
-      );
+      const moving = { x: from.x + at.x - grab.x, y: from.y + at.y - grab.y, width: from.width, height: from.height };
+      farthest = Math.max(farthest, Math.hypot(at.x - grab.x, at.y - grab.y));
+      const others = this.othersOnScreen(id);
+      // Back near a place in the layout, or one it was taken from, the note lands exactly there.
+      // Elsewhere, near the side of the screen or of another note, it jumps onto that, with the
+      // same room between as the layout has: notes line up without pixel-exact dragging.
+      const { x, y } = homeNear(moving, homes, others, from, farthest)
+        ?? snapBox(moving, others, screen.getDisplayNearestPoint(at).workArea, undefined, this.slots.size ? LAYOUT_GAP : 0);
       const now = win.getBounds();
       // The size is set with the place: moved between screens of different scale, a window
       // that is only given a place slowly changes size.
       if (now.x !== x || now.y !== y) win.setBounds({ x, y, width: from.width, height: from.height });
     }, 8));
+  }
+
+  /** The places a note is drawn to: its own in the layout, those made for notes as wide, and the ones it left. */
+  private homesOf(id: string, width: number): Home[] {
+    const homes: Home[] = [];
+    for (const [owner, slot] of this.slots) if (owner === id || slot.width === width) homes.push({ x: slot.x, y: slot.y, reach: SLOT_REACH });
+    for (const place of [...(this.left.get(id) ?? []), this.windows.get(id)!.getBounds()]) homes.push({ x: place.x, y: place.y, reach: LEFT_REACH });
+    return homes;
+  }
+
+  private remember(id: string, { x, y }: Rectangle) {
+    const known = (this.left.get(id) ?? []).filter((place) => place.x !== x || place.y !== y);
+    this.left.set(id, [...known, { x, y }].slice(-LEFT_PLACES));
   }
 
   /** Where the other notes on screen are. */
@@ -510,6 +549,7 @@ export class StickyNotes {
     if (!timer) return;
     clearInterval(timer);
     this.drags.delete(id);
+    this.putDown.set(id, Date.now());
     const win = this.windows.get(id);
     // Saves the new place, as a move by the system would.
     if (win && !win.isDestroyed()) win.emit("moved");
@@ -527,9 +567,14 @@ export class StickyNotes {
 
   private loadState() {
     try {
-      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; closed?: unknown; order?: unknown; size?: { width?: unknown; height?: unknown } };
+      const raw = JSON.parse(fs.readFileSync(this.stateFile(), "utf8")) as { hidden?: unknown; closed?: unknown; order?: unknown; slots?: unknown; size?: { width?: unknown; height?: unknown } };
       this.hidden = raw.hidden === true;
       if (Array.isArray(raw.order)) this.order = [...new Set(raw.order.map(String))];
+      if (Array.isArray(raw.slots)) {
+        for (const slot of raw.slots as { id?: unknown; x?: unknown; y?: unknown; width?: unknown }[]) {
+          if (slot && [slot.x, slot.y, slot.width].every(Number.isFinite)) this.slots.set(String(slot.id), { x: Number(slot.x), y: Number(slot.y), width: Number(slot.width) });
+        }
+      }
       if (Array.isArray(raw.closed)) this.closed = new Set(raw.closed.map(String));
       const width = Number(raw.size?.width);
       const height = Number(raw.size?.height);
@@ -542,7 +587,7 @@ export class StickyNotes {
   private saveState() {
     try {
       fs.mkdirSync(this.options.dataDir(), { recursive: true });
-      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, closed: [...this.closed], order: this.order, size: this.lastSize }));
+      fs.writeFileSync(this.stateFile(), JSON.stringify({ hidden: this.hidden, closed: [...this.closed], order: this.order, slots: [...this.slots].map(([id, slot]) => ({ id, ...slot })), size: this.lastSize }));
     } catch {
       // It still holds for this run of the app.
     }

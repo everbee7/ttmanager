@@ -4,7 +4,8 @@ import type { Box } from "./snap";
 export const NOTE_LAYOUTS = ["right", "left", "top", "grid", "cascade"] as const;
 export type NoteLayout = (typeof NOTE_LAYOUTS)[number];
 
-const GAP = 8;
+/** The room between notes in a layout, and to the sides of the screen. */
+export const LAYOUT_GAP = 8;
 const CASCADE_STEP = 32;
 const SMALLEST = { width: 220, height: 150 };
 
@@ -13,7 +14,7 @@ const SMALLEST = { width: 220, height: 150 };
  * the cascade keep every box its size; the grid gives all of them the same size.
  * Boxes are taken in reading order of where they are now, so a tidy-up does not shuffle them.
  */
-export function arrangeBoxes(layout: NoteLayout, boxes: Box[], area: Box, gap = GAP): Box[] {
+export function arrangeBoxes(layout: NoteLayout, boxes: Box[], area: Box, gap = LAYOUT_GAP): Box[] {
   const out = boxes.map((box) => ({ ...box }));
   const byRows = layout === "top";
   const order = boxes.map((_, index) => index).sort((a, b) => (byRows ? boxes[a].x - boxes[b].x || boxes[a].y - boxes[b].y : boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x));
