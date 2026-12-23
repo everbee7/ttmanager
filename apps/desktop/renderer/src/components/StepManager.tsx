@@ -74,7 +74,7 @@ export function StepManager({ open, steps, taskCounts, saving, error, onOpenChan
                   <button className="focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-muted hover:bg-panel hover:text-ink disabled:opacity-30" disabled={lastVisible} onClick={() => update(step.id, { hidden: !step.hidden })} title={lastVisible ? "The board needs at least one column" : step.hidden ? "Show column" : "Hide column"} aria-label={step.hidden ? `Show ${step.label}` : `Hide ${step.label}`}>
                     {step.hidden ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
-                  <button className="focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-muted hover:bg-urgent/10 hover:text-urgent disabled:opacity-30" disabled={lastVisible || draft.length === 1} onClick={() => setDraft((current) => current.filter((item) => item.id !== step.id))} title={lastVisible || draft.length === 1 ? "The board needs at least one column" : step.kind === "custom" && count ? `Delete column (its ${count} task${count === 1 ? "" : "s"} move to the remaining columns)` : "Delete column"} aria-label={`Delete ${step.label}`}>
+                  <button className="focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-muted hover:bg-urgent/10 hover:text-urgent disabled:opacity-30" disabled={lastVisible || draft.length === 1} onClick={() => setDraft((current) => current.filter((item) => item.id !== step.id))} title={lastVisible || draft.length === 1 ? "The board needs at least one column" : "Delete column"} aria-label={`Delete ${step.label}`}>
                     <Trash2 size={15} />
                   </button>
                 </div>
