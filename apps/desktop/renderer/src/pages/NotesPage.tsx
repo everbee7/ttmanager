@@ -4,6 +4,7 @@ import { ArrowUpToLine, Check, Copy, Eye, EyeOff, ListChecks, Pin, Plus, RotateC
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DEFAULT_WINDOW_TOOLS, type DesktopNotes, type Note, type NoteLabel, type NotePatch } from "@shared/contracts";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FindBar, NO_FIND, stepFind, type FindState } from "@/components/FindBar";
 import { NoteColorPicker } from "@/components/NoteColors";
 import { LabelChip, LabelMenu, useDismiss } from "@/components/NoteLabels";
@@ -386,12 +387,14 @@ export function NotesPage() {
           {trash && notes.length > 0 && (
             <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2 text-[12px] text-muted">
               {notes.length} in trash
-              {confirmEmpty ? (
-                <span className="flex items-center gap-1">
-                  <button className="focus-ring rounded-[7px] px-2 py-1 font-semibold text-urgent hover:bg-surface" onClick={() => { setConfirmEmpty(false); select(""); void act(() => bridge.emptyTrash()); }}>Delete all</button>
-                  <button className="focus-ring rounded-[7px] px-2 py-1 hover:bg-surface" onClick={() => setConfirmEmpty(false)}>Cancel</button>
-                </span>
-              ) : <button className="focus-ring rounded-[7px] px-2 py-1 hover:bg-surface hover:text-ink" onClick={() => setConfirmEmpty(true)}>Empty trash</button>}
+              <button className="focus-ring rounded-[7px] px-2 py-1 hover:bg-surface hover:text-ink" onClick={() => setConfirmEmpty(true)}>Empty trash</button>
+              <ConfirmDialog
+                open={confirmEmpty}
+                title="Empty the trash?"
+                detail={`${notes.length} note${notes.length === 1 ? " is" : "s are"} deleted for good.`}
+                choices={[{ label: "Delete all", tone: "danger", onPick: () => { setConfirmEmpty(false); select(""); void act(() => bridge.emptyTrash()); } }]}
+                onCancel={() => setConfirmEmpty(false)}
+              />
             </div>
           )}
         </section>
