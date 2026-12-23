@@ -1,11 +1,12 @@
 import { contentToPlain } from "@/lib/richText";
 import { RichTextView } from "@/components/RichTextEditor";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Edit3, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowRightLeft, CalendarClock, CheckCheck, Edit3, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Fuse from "fuse.js";
-import { completeTask, createTask, deleteTask, getSnapshot, updateSettings, updateTask } from "@/lib/api";
+import { completeTask, createTask, deleteTasks, getSnapshot, restoreTasks, updateSettings, updateTask } from "@/lib/api";
 import { TaskEditor } from "@/components/TaskEditor";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadError, SidePanel, SidePanelToggle } from "@/components/ui";
@@ -15,7 +16,7 @@ import { StepManager } from "@/components/StepManager";
 import { DEFAULT_BOARD_STEPS, type BoardStep, type Snapshot, type Task, type TaskType, type TimePeriod } from "@shared/contracts";
 import { useSearchParams } from "react-router-dom";
 import { formatZoned, zonedDayBoundsUtc, zonedNow } from "@/lib/datetime";
-import { SMART_STEP_INFO, createCustomStep, insertStep, insertStepAfter, moveStep, shiftStep, smartStepFor, stepForTask, visibleSteps, type DayBounds } from "@/lib/boardSteps";
+import { SMART_STEP_INFO, createCustomStep, insertStep, insertStepAfter, moveStep, placeCards, returnSteps, shiftStep, smartStepFor, stepForTask, visibleSteps, type DayBounds } from "@/lib/boardSteps";
 import { ColumnMenu } from "@/components/ColumnMenu";
 
 type TaskSavePayload = { id?: string; title: string; content: string | null; priority: Task["priority"]; typeId: string | null; dueAtUtc: string | null; stepId?: string | null; linkedPeriodIds: string[]; recurrenceRule: Task["recurrenceRule"]; recurrenceEditScope?: "this" | "following" | "series" };
@@ -34,7 +35,13 @@ export function TasksPage() {
   const [boardOrder, setBoardOrder] = useState<BoardOrder>({});
   const [editorOpen, setEditorOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [pendingDelete, setPendingDelete] = useState<Task | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Task[] | null>(null);
+  // Cards picked with Ctrl or Shift, to delete or move together.
+  const [marks, setMarks] = useState<ReadonlySet<string>>(new Set());
+  // The card a Shift+click counts from.
+  const anchor = useRef<string | null>(null);
+  // Columns about to be deleted, with the tasks shown in them.
+  const [pendingColumns, setPendingColumns] = useState<{ next: BoardStep[]; removed: BoardStep[]; ids: string[] } | null>(null);
   // Where a task was just dropped, until the service has confirmed the move.
   const [movedTo, setMovedTo] = useState<Record<string, string>>({});
   const panelOpen = useUiStore((state) => state.sidePanels.tasks);
@@ -58,27 +65,19 @@ export function TasksPage() {
     for (const task of tasks) if (task.stepId) counts[task.stepId] = (counts[task.stepId] ?? 0) + 1;
     return counts;
   }, [tasks]);
-  const tasksPerColumn = useMemo(() => {
-    const bounds = dayBounds(timezone);
-    const counts: Record<string, number> = {};
-    for (const task of tasks) {
-      const id = stepForTask(task, steps, bounds);
-      counts[id] = (counts[id] ?? 0) + 1;
-    }
-    return counts;
-  }, [tasks, steps, timezone]);
+  /** The marked tasks, in the order of the board. */
+  const marked = useMemo(() => columns.flatMap((column) => column.tasks).filter((task) => marks.has(task.id)), [columns, marks]);
   const selectedTask = selected ? tasks.find((task) => task.id === selected.id) ?? null : visible[0] ?? null;
   const move = useMutation({
-    mutationFn: ({ task, columnID }: { task: Task; columnID: string }) => moveTaskToColumn(task, columnID, steps, timezone),
-    // The card sits in its new column straight away; a refused move puts it back.
-    onMutate: ({ task, columnID }) => setMovedTo((current) => ({ ...current, [task.id]: columnID })),
+    mutationFn: async ({ tasks: moving, columnID }: { tasks: Task[]; columnID: string }) => {
+      for (const task of moving) await moveTaskToColumn(task, columnID, steps, timezone);
+    },
+    // The cards sit in their new column straight away; a refused move puts them back.
+    onMutate: ({ tasks: moving, columnID }) => setMovedTo((current) => ({ ...current, ...Object.fromEntries(moving.map((task) => [task.id, columnID])) })),
     onError: (failure) => toast(messageOf(failure), "error"),
-    onSettled: async (_result, _failure, { task }) => {
+    onSettled: async (_result, _failure, { tasks: moving }) => {
       await qc.invalidateQueries({ queryKey: ["snapshot"] });
-      setMovedTo((current) => {
-        const { [task.id]: _done, ...rest } = current;
-        return rest;
-      });
+      setMovedTo((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !moving.some((task) => task.id === id))));
     }
   });
   const unlinkPeriod = useMutation({
@@ -140,7 +139,57 @@ export function TasksPage() {
   }
   function deleteStep(stepID: string) {
     if (shownSteps.length <= 1) return;
-    saveSteps.mutate(steps.filter((step) => step.id !== stepID));
+    askColumns(steps.filter((step) => step.id !== stepID), true);
+  }
+  /** Saves the columns. When some of them go, it asks first what happens to their tasks. */
+  function askColumns(next: BoardStep[], always = false) {
+    const removed = shownSteps.filter((step) => !next.some((item) => item.id === step.id));
+    const bounds = dayBounds(timezone);
+    const ids = tasks.filter((task) => removed.some((step) => step.id === stepForTask(task, steps, bounds))).map((task) => task.id);
+    if (ids.length || (always && removed.length)) setPendingColumns({ next, removed, ids });
+    else saveSteps.mutate(next);
+  }
+  const removeColumns = useMutation({
+    mutationFn: async ({ next, ids }: { next: BoardStep[]; removed: BoardStep[]; ids: string[] }) => {
+      if (ids.length) await deleteTasks(ids);
+      try {
+        await updateSettings({ boardSteps: next });
+      } catch (failure) {
+        // Without the column gone its tasks stay too.
+        if (ids.length) await restoreTasks(ids);
+        throw failure;
+      }
+    },
+    onMutate: async ({ next, ids }) => {
+      await qc.cancelQueries({ queryKey: ["snapshot"] });
+      const previous = qc.getQueryData<Snapshot>(["snapshot"]);
+      const gone = new Set(ids);
+      qc.setQueryData<Snapshot>(["snapshot"], (current) => current ? { ...current, tasks: current.tasks.filter((task) => !gone.has(task.id)), settings: { ...current.settings, boardSteps: next } } : current);
+      return { previous };
+    },
+    onSuccess: (_result, { removed, ids }, context) => {
+      // The columns as they were before this; the page already shows the new ones.
+      const before = context.previous?.settings.boardSteps ?? steps;
+      setStepManagerOpen(false);
+      toast(`${removed.length === 1 ? `"${removed[0].label}"` : `${removed.length} columns`} deleted${ids.length ? ` with ${countOf(ids.length)}` : ""}`, "ok", { label: "Undo", run: () => undo(async () => {
+        const now = qc.getQueryData<Snapshot>(["snapshot"])?.settings.boardSteps ?? before;
+        await updateSettings({ boardSteps: returnSteps(now, before, removed.map((step) => step.id)) });
+        if (ids.length) await restoreTasks(ids);
+      }) });
+    },
+    onError: (failure, _asked, context) => {
+      if (context?.previous) qc.setQueryData(["snapshot"], context.previous);
+      toast(messageOf(failure), "error");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["snapshot"] })
+  });
+  async function undo(work: () => Promise<void>) {
+    try {
+      await work();
+    } catch (failure) {
+      toast(messageOf(failure), "error");
+    }
+    await qc.invalidateQueries({ queryKey: ["snapshot"] });
   }
   function dropStep(stepID: string, beforeStepID: string | null) {
     setDraggingStepID(null);
@@ -157,18 +206,18 @@ export function TasksPage() {
     setEditorOpen(true);
   }
   const remove = useMutation({
-    mutationFn: deleteTask,
-    onMutate: async (id) => {
+    mutationFn: deleteTasks,
+    onMutate: async (ids) => {
       await qc.cancelQueries({ queryKey: ["snapshot"] });
       setEditorOpen(false);
       setEditing(null);
-      setSelected((current) => current?.id === id ? null : current);
+      setSelected((current) => current && ids.includes(current.id) ? null : current);
       const previous = qc.getQueryData<Snapshot>(["snapshot"]);
-      qc.setQueryData<Snapshot>(["snapshot"], (current) => current ? { ...current, tasks: current.tasks.filter((task) => task.id !== id) } : current);
+      qc.setQueryData<Snapshot>(["snapshot"], (current) => current ? { ...current, tasks: current.tasks.filter((task) => !ids.includes(task.id)) } : current);
       return { previous };
     },
-    onSuccess: () => toast("Task deleted"),
-    onError: (failure, _id, context) => {
+    onSuccess: (_result, ids) => toast(ids.length === 1 ? "Task deleted" : `${countOf(ids.length)} deleted`, "ok", { label: "Undo", run: () => undo(() => restoreTasks(ids)) }),
+    onError: (failure, _ids, context) => {
       if (context?.previous) qc.setQueryData(["snapshot"], context.previous);
       toast(messageOf(failure), "error");
     },
@@ -190,18 +239,73 @@ export function TasksPage() {
       setSearchParams({});
     }
   }, [searchParams, setSearchParams]);
-  function dropTask(taskID: string, columnID: string, targetIndex: number) {
-    const task = tasks.find((item) => item.id === taskID);
-    if (!task) return;
-    const sourceColumnID = stepForTask(task, steps, dayBounds(timezone));
-    setDraggingID(null);
-    setBoardOrder((current) => reorderBoard(current, columns, taskID, sourceColumnID, columnID, targetIndex));
-    if (sourceColumnID !== columnID) move.mutate({ task, columnID });
+  function moveTasks(moving: Task[], columnID: string) {
+    const bounds = dayBounds(timezone);
+    const away = moving.filter((task) => stepForTask(task, steps, bounds) !== columnID);
+    if (away.length) move.mutate({ tasks: away, columnID });
   }
+  function dropTask(taskID: string, columnID: string, targetIndex: number) {
+    setDraggingID(null);
+    // A marked card takes the others with it.
+    const moving = marks.has(taskID) ? marked : tasks.filter((item) => item.id === taskID);
+    const target = columns.find((column) => column.id === columnID);
+    if (!moving.length || !target) return;
+    setBoardOrder((current) => ({ ...current, [columnID]: placeCards(target.tasks.map((task) => task.id), moving.map((task) => task.id), targetIndex) }));
+    moveTasks(moving, columnID);
+  }
+  /** Click picks one card, Ctrl adds or takes away, Shift takes everything up to it in its column. */
+  function pick(task: Task, column: Column, keys: { ctrl: boolean; shift: boolean }) {
+    if (!keys.ctrl && !keys.shift) {
+      setMarks(new Set());
+      anchor.current = task.id;
+      return setSelected(task);
+    }
+    setMarks((current) => {
+      const next = new Set(current);
+      // The card that was picked before with a plain click counts as the first one.
+      if (!next.size && selected && visible.some((item) => item.id === selected.id) && (keys.ctrl || column.tasks.some((item) => item.id === selected.id))) next.add(selected.id);
+      if (keys.shift) {
+        const ids = column.tasks.map((item) => item.id);
+        const to = ids.indexOf(task.id);
+        const from = anchor.current ? ids.indexOf(anchor.current) : -1;
+        for (const id of ids.slice(from < 0 ? to : Math.min(from, to), Math.max(from, to) + 1)) next.add(id);
+      } else if (next.has(task.id) && !(next.size === 1 && !current.size)) next.delete(task.id);
+      else next.add(task.id);
+      return next;
+    });
+    if (!keys.shift) anchor.current = task.id;
+    setSelected(null);
+  }
+  // Marks go with the cards they were on.
+  useEffect(() => {
+    setMarks((current) => {
+      if (!current.size) return current;
+      const next = new Set([...current].filter((id) => visible.some((task) => task.id === id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [visible]);
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  onKey.current = (event) => {
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || target?.closest("input, textarea, select, [contenteditable=true], [role=dialog]") || document.querySelector("[role=dialog]")) return;
+    if (event.key === "Escape" && marks.size) setMarks(new Set());
+    else if (event.key === "Delete" && !event.repeat) {
+      const going = marked.length ? marked : selected && selectedTask ? [selectedTask] : [];
+      if (going.length) { event.preventDefault(); setPendingDelete(going); }
+    } else if (event.key.toLowerCase() === "a" && event.ctrlKey && !event.shiftKey && !event.altKey && visible.length) {
+      event.preventDefault();
+      setMarks(new Set(visible.map((task) => task.id)));
+    }
+  };
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey.current(event);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
 
   return (
     <div className="flex h-full min-h-0 p-5">
-      <section className="flex min-w-0 flex-1 flex-col rounded-[14px] border border-line bg-panel p-4 shadow-panel">
+      <section className="relative flex min-w-0 flex-1 flex-col rounded-[14px] border border-line bg-panel p-4 shadow-panel">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-[24px] font-semibold">Task board</h1>
@@ -278,7 +382,6 @@ export function TasksPage() {
                       <ColumnMenu
                         label={column.label}
                         color={column.color}
-                        taskCount={tasksPerColumn[column.id] ?? 0}
                         canMoveLeft={columnIndex > 0}
                         canMoveRight={columnIndex < columns.length - 1}
                         canDelete={columns.length > 1}
@@ -296,7 +399,7 @@ export function TasksPage() {
                   {column.tasks.map((task, index) => (
                     <div key={task.id}>
                       <DropGap active={dropTarget?.columnID === column.id && dropTarget.index === index} />
-                      <TaskCard task={task} selected={selectedTask?.id === task.id} taskTypes={taskTypes} periods={periods} timezone={timezone} onSelect={() => setSelected(task)} onOpen={() => openEditor(task)} onDropAt={(taskID, targetIndex) => { dropTask(taskID, column.id, targetIndex); setDropTarget(null); }} onDragOverAt={(targetIndex) => setDropTarget({ columnID: column.id, index: targetIndex })} index={index} onDragStart={(event) => { event.dataTransfer.setData("text/plain", task.id); event.dataTransfer.effectAllowed = "move"; setDraggingID(task.id); }} onDragEnd={() => { setDraggingID(null); setDropTarget(null); }} />
+                      <TaskCard task={task} selected={!marks.size && selectedTask?.id === task.id} marked={marks.has(task.id)} faded={Boolean(draggingID && (draggingID === task.id || (marks.has(draggingID) && marks.has(task.id))))} taskTypes={taskTypes} periods={periods} timezone={timezone} onSelect={(keys) => pick(task, column, keys)} onOpen={() => openEditor(task)} onDropAt={(taskID, targetIndex) => { dropTask(taskID, column.id, targetIndex); setDropTarget(null); }} onDragOverAt={(targetIndex) => setDropTarget({ columnID: column.id, index: targetIndex })} index={index} onDragStart={(event) => { event.dataTransfer.setData("text/plain", task.id); event.dataTransfer.effectAllowed = "move"; if (marks.has(task.id) && marks.size > 1) showCount(event, marks.size); setDraggingID(task.id); }} onDragEnd={() => { setDraggingID(null); setDropTarget(null); }} />
                     </div>
                   ))}
                   <DropGap active={dropTarget?.columnID === column.id && dropTarget.index === column.tasks.length} />
@@ -330,24 +433,85 @@ export function TasksPage() {
           </div>
           )}
         </div>
+        {marked.length > 0 && (
+          <SelectionBar
+            count={marked.length}
+            steps={shownSteps}
+            onMove={(columnID) => moveTasks(marked, columnID)}
+            onDone={shownSteps.some((step) => step.id === "done") && marked.some((task) => task.status !== "completed") ? () => moveTasks(marked, "done") : undefined}
+            onDelete={() => setPendingDelete(marked)}
+            onClear={() => setMarks(new Set())}
+          />
+        )}
       </section>
       <SidePanel open={panelOpen} label="Task details">
-        <TaskDetailPanel task={selectedTask} loading={!data} steps={steps} taskTypes={taskTypes} periods={periods} timezone={timezone} onMove={(task, columnID) => move.mutate({ task, columnID })} onUnlinkPeriod={(task, periodID) => unlinkPeriod.mutate({ task, periodID })} onEdit={openEditor} onDelete={setPendingDelete} onClose={() => setSidePanel("tasks", false)} />
+        <TaskDetailPanel task={selectedTask} loading={!data} steps={steps} taskTypes={taskTypes} periods={periods} timezone={timezone} onMove={(task, columnID) => moveTasks([task], columnID)} onUnlinkPeriod={(task, periodID) => unlinkPeriod.mutate({ task, periodID })} onEdit={openEditor} onDelete={(task) => setPendingDelete([task])} onClose={() => setSidePanel("tasks", false)} />
       </SidePanel>
-      <TaskEditor open={editorOpen} task={editing} taskTypes={taskTypes} periods={periods} defaultTimezone={timezone} saving={save.isPending} saveError={save.isError ? messageOf(save.error) : ""} onOpenChange={(open) => { setEditorOpen(open); if (!open) setNewTaskStepID(null); }} onSave={(payload) => save.mutate(payload)} onDelete={(id) => remove.mutate(id)} />
+      <TaskEditor open={editorOpen} task={editing} taskTypes={taskTypes} periods={periods} defaultTimezone={timezone} saving={save.isPending} saveError={save.isError ? messageOf(save.error) : ""} onOpenChange={(open) => { setEditorOpen(open); if (!open) setNewTaskStepID(null); }} onSave={(payload) => save.mutate(payload)} onDelete={(id) => remove.mutate([id])} />
       <ConfirmDialog
         open={Boolean(pendingDelete)}
-        title="Delete this task?"
-        detail={pendingDelete?.title}
-        choices={[{ label: "Delete", tone: "danger", onPick: () => { if (pendingDelete) remove.mutate(pendingDelete.id); setPendingDelete(null); } }]}
+        title={pendingDelete && pendingDelete.length > 1 ? `Delete ${pendingDelete.length} tasks?` : "Delete this task?"}
+        detail={pendingDelete?.map((task) => task.title).join(", ")}
+        choices={[{ label: "Delete", tone: "danger", onPick: () => { if (pendingDelete) remove.mutate(pendingDelete.map((task) => task.id)); setPendingDelete(null); } }]}
         onCancel={() => setPendingDelete(null)}
       />
-      <StepManager open={stepManagerOpen} steps={steps} taskCounts={taskCountsByStep} saving={saveSteps.isPending} error={saveSteps.error?.message ?? null} onOpenChange={setStepManagerOpen} onSave={(next) => saveSteps.mutate(next)} />
+      <ConfirmDialog
+        open={Boolean(pendingColumns)}
+        title={pendingColumns ? `Delete ${pendingColumns.removed.map((step) => `"${step.label}"`).join(", ")}?` : ""}
+        detail={pendingColumns?.ids.length ? `${countOf(pendingColumns.ids.length)} ${pendingColumns.ids.length === 1 ? "is" : "are"} in ${pendingColumns.removed.length === 1 ? "this column" : "these columns"}.` : undefined}
+        choices={[
+          { label: pendingColumns?.ids.length ? "Delete with tasks" : "Delete", tone: "danger", onPick: () => { if (pendingColumns) removeColumns.mutate(pendingColumns); setPendingColumns(null); } },
+          ...(pendingColumns?.ids.length ? [{ label: "Keep the tasks", onPick: () => { saveSteps.mutate(pendingColumns.next); setPendingColumns(null); } }] : [])
+        ]}
+        onCancel={() => setPendingColumns(null)}
+      />
+      <StepManager open={stepManagerOpen} steps={steps} taskCounts={taskCountsByStep} saving={saveSteps.isPending || removeColumns.isPending} error={saveSteps.error?.message ?? null} onOpenChange={setStepManagerOpen} onSave={(next) => askColumns(next)} />
     </div>
   );
 }
 
-function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOpen, onDropAt, onDragOverAt, index, onDragStart, onDragEnd }: { task: Task; selected: boolean; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onSelect: () => void; onOpen: () => void; onDropAt: (taskID: string, targetIndex: number) => void; onDragOverAt: (targetIndex: number) => void; index: number; onDragStart: (event: DragEvent<HTMLDivElement>) => void; onDragEnd: () => void }) {
+const countOf = (count: number) => `${count} task${count === 1 ? "" : "s"}`;
+
+/** Shows how many cards are being dragged, next to the pointer. */
+function showCount(event: DragEvent<HTMLElement>, count: number) {
+  const chip = document.createElement("div");
+  chip.textContent = countOf(count);
+  chip.className = "fixed -left-[999px] top-0 rounded-[10px] bg-accent px-4 py-2 text-[14px] font-semibold text-surface";
+  document.body.append(chip);
+  event.dataTransfer.setDragImage(chip, -12, -8);
+  // It is only copied for the drag.
+  window.setTimeout(() => chip.remove(), 0);
+}
+
+/** What can be done with the marked cards, at the foot of the board. */
+function SelectionBar({ count, steps, onMove, onDone, onDelete, onClear }: { count: number; steps: BoardStep[]; onMove: (columnID: string) => void; onDone?: () => void; onDelete: () => void; onClear: () => void }) {
+  const [open, setOpen] = useState(false);
+  const button = "focus-ring inline-flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium transition hover:bg-surface";
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center">
+      <div className="anim-rise pointer-events-auto flex items-center gap-1 rounded-[14px] border border-accent/50 bg-panel p-1.5 shadow-[0_16px_40px_rgba(0,0,0,.5)]" role="toolbar" aria-label="Selected tasks">
+        <span className="px-3 text-[13px] font-semibold tabular-nums text-accent" aria-live="polite">{count} selected</span>
+        <Popover.Root open={open} onOpenChange={setOpen}>
+          <Popover.Trigger asChild><button type="button" className={button}><ArrowRightLeft size={15} /> Move to</button></Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content side="top" sideOffset={10} collisionPadding={12} className="anim-popover thin-scroll z-50 max-h-[320px] w-[220px] overflow-y-auto rounded-[12px] border border-line bg-panel p-1.5 shadow-panel">
+              {steps.map((step) => (
+                <button key={step.id} type="button" className="focus-ring flex w-full items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left text-[13px] hover:bg-surface" onClick={() => { setOpen(false); onMove(step.id); }}>
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: step.color }} /> <span className="truncate">{step.label}</span>
+                </button>
+              ))}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+        {onDone && <button type="button" className={button} onClick={onDone}><CheckCheck size={15} /> Done</button>}
+        <button type="button" className={`${button} text-urgent hover:bg-urgent/10`} onClick={onDelete} title="Delete"><Trash2 size={15} /> Delete</button>
+        <button type="button" className="focus-ring grid h-9 w-9 place-items-center rounded-[10px] text-muted transition hover:bg-surface hover:text-ink" onClick={onClear} aria-label="Clear selection" title="Esc"><X size={16} /></button>
+      </div>
+    </div>
+  );
+}
+
+function TaskCard({ task, selected, marked, faded, taskTypes, periods, timezone, onSelect, onOpen, onDropAt, onDragOverAt, index, onDragStart, onDragEnd }: { task: Task; selected: boolean; marked: boolean; faded: boolean; taskTypes: TaskType[]; periods: TimePeriod[]; timezone: string; onSelect: (keys: { ctrl: boolean; shift: boolean }) => void; onOpen: () => void; onDropAt: (taskID: string, targetIndex: number) => void; onDragOverAt: (targetIndex: number) => void; index: number; onDragStart: (event: DragEvent<HTMLDivElement>) => void; onDragEnd: () => void }) {
   const type = taskTypes.find((item) => item.id === task.typeId);
   const linked = task.linkedPeriodIds.map((id) => periods.find((period) => basePeriodID(period.id) === id)).filter((period): period is TimePeriod => Boolean(period));
   return (
@@ -355,10 +519,11 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOp
       draggable
       role="button"
       tabIndex={0}
-      className={`anim-fade focus-ring group relative min-h-[96px] w-full cursor-grab overflow-hidden rounded-[10px] border border-r-[5px] p-3 text-left transition duration-150 active:cursor-grabbing hover:-translate-y-0.5 hover:border-accent/70 hover:bg-panel hover:shadow-[0_6px_16px_rgba(0,0,0,.22)] ${selected ? "border-accent bg-panel shadow-[inset_0_0_0_1px_rgba(245,158,11,.35)]" : "border-line bg-panel/80"}`}
+      className={`anim-fade focus-ring group relative min-h-[96px] w-full cursor-grab select-none overflow-hidden rounded-[10px] border border-r-[5px] p-3 text-left transition duration-150 active:cursor-grabbing hover:-translate-y-0.5 hover:border-accent/70 hover:bg-panel hover:shadow-[0_6px_16px_rgba(0,0,0,.22)] ${faded ? "opacity-40" : ""} ${marked ? "border-accent bg-accent/15 shadow-[inset_0_0_0_1px_hsl(var(--accent))]" : selected ? "border-accent bg-panel shadow-[inset_0_0_0_1px_rgba(245,158,11,.35)]" : "border-line bg-panel/80"}`}
       style={{ borderRightColor: priorityBorderColor(task.priority) }}
-      onClick={onSelect}
-      onDoubleClick={onOpen}
+      aria-pressed={marked}
+      onClick={(event) => onSelect({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
+      onDoubleClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) onOpen(); }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -366,7 +531,7 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOp
         }
         if (event.key === " ") {
           event.preventDefault();
-          onSelect();
+          onSelect({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
         }
       }}
       onDragStart={onDragStart}
@@ -598,21 +763,6 @@ function compareTasksByDate(a: Task, b: Task) {
   const dueB = b.dueAtUtc ? Date.parse(b.dueAtUtc) : Number.MAX_SAFE_INTEGER;
   if (dueA !== dueB) return dueA - dueB;
   return Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc);
-}
-
-function reorderBoard(current: BoardOrder, columns: Column[], taskID: string, sourceColumnID: string, targetColumnID: string, targetIndex: number): BoardOrder {
-  if (!taskID) return current;
-  const next: BoardOrder = { ...current };
-  const sourceColumn = columns.find((column) => column.id === sourceColumnID);
-  const sourceIndex = sourceColumn?.tasks.findIndex((task) => task.id === taskID) ?? -1;
-  for (const column of columns) {
-    next[column.id] = [...(next[column.id] ?? column.tasks.map((task) => task.id))].filter((id) => id !== taskID);
-  }
-  const target = next[targetColumnID] ?? [];
-  const adjustedIndex = sourceColumnID === targetColumnID && sourceIndex > -1 && sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
-  target.splice(Math.max(0, Math.min(adjustedIndex, target.length)), 0, taskID);
-  next[targetColumnID] = target;
-  return next;
 }
 
 function Badge({ children, tone }: { children: ReactNode; tone?: string }) {

@@ -31,6 +31,8 @@ function electronRpc<T>(request: RpcRequest): Promise<ApiResponse<T>> {
       return tt.completeTask(payload.id, payload.completed) as Promise<ApiResponse<T>>;
     }
     case "task.delete": return tt.deleteTask((request.payload as { id: string }).id) as Promise<ApiResponse<T>>;
+    case "tasks.delete": return tt.deleteTasks((request.payload as { ids: string[] }).ids) as Promise<ApiResponse<T>>;
+    case "tasks.restore": return tt.restoreTasks((request.payload as { ids: string[] }).ids) as Promise<ApiResponse<T>>;
     case "taskType.create": return tt.createTaskType(request.payload as CreateTaskTypeInput) as Promise<ApiResponse<T>>;
     case "taskType.update": return tt.updateTaskType(request.payload as UpdateTaskTypeInput) as Promise<ApiResponse<T>>;
     case "taskType.delete": return tt.deleteTaskType((request.payload as { id: string }).id) as Promise<ApiResponse<T>>;
@@ -123,6 +125,17 @@ export async function completeTask(id: string, completed: boolean) {
 
 export async function deleteTask(id: string) {
   const response = await rpc({ type: "task.delete", payload: { id } });
+  if (!response.ok) throw new Error(response.error.message);
+}
+
+export async function deleteTasks(ids: string[]) {
+  const response = await rpc({ type: "tasks.delete", payload: { ids } });
+  if (!response.ok) throw new Error(response.error.message);
+}
+
+/** Brings deleted tasks back as they were. */
+export async function restoreTasks(ids: string[]) {
+  const response = await rpc({ type: "tasks.restore", payload: { ids } });
   if (!response.ok) throw new Error(response.error.message);
 }
 

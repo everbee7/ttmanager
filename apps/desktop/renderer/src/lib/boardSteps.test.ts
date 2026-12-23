@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BOARD_STEPS, type BoardStep, type Task } from "@shared/contracts";
-import { createCustomStep, insertStep, insertStepAfter, moveStep, shiftStep, stepForTask, visibleSteps } from "./boardSteps";
+import { createCustomStep, insertStep, insertStepAfter, moveStep, placeCards, returnSteps, shiftStep, stepForTask, visibleSteps } from "./boardSteps";
 
 const now = Date.parse("2026-11-24T15:00:00Z");
 const bounds = { now, todayStart: Date.parse("2026-11-24T07:00:00Z"), tomorrowStart: Date.parse("2026-11-25T07:00:00Z") };
@@ -74,5 +74,22 @@ describe("board steps", () => {
     expect(ids.indexOf(step.id)).toBe(ids.indexOf("done") - 1);
     expect(moveStep(DEFAULT_BOARD_STEPS, "done", 0).map((item) => item.id)).toEqual(["done", "overdue", "today", "planned", "inbox"]);
     expect(moveStep(DEFAULT_BOARD_STEPS, "overdue", 5).map((item) => item.id)).toEqual(["today", "planned", "inbox", "done", "overdue"]);
+  });
+});
+
+describe("moving cards and columns back", () => {
+  it("places one or more cards where they were dropped", () => {
+    expect(placeCards(["a", "b", "c"], ["x"], 1)).toEqual(["a", "x", "b", "c"]);
+    // Within one column the place is counted with the moving card still in it.
+    expect(placeCards(["a", "b", "c"], ["a"], 3)).toEqual(["b", "c", "a"]);
+    expect(placeCards(["a", "b", "c", "d"], ["d", "a"], 2)).toEqual(["b", "d", "a", "c"]);
+    expect(placeCards([], ["x", "y"], 0)).toEqual(["x", "y"]);
+  });
+
+  it("puts deleted columns back and keeps what changed since", () => {
+    const [one, two, three] = ["One", "Two", "Three"].map((label) => ({ ...createCustomStep(label, []), id: label }));
+    const renamed = { ...three, label: "Renamed" };
+    expect(returnSteps([one, renamed], [one, two, three], ["Two"]).map((step) => step.label)).toEqual(["One", "Two", "Renamed"]);
+    expect(returnSteps([one, two], [one, two], ["Two"])).toHaveLength(2);
   });
 });
