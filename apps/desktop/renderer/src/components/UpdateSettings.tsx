@@ -1,6 +1,7 @@
 import { Download, FolderOpen, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { UpdateStatus } from "@shared/contracts";
+import { SettingCard, SettingSwitch } from "@/components/ui";
 import { toast } from "@/lib/toast";
 
 const KIND: Record<UpdateStatus["kind"], string> = { installed: "Installed", portable: "Portable", dev: "Development" };
@@ -50,8 +51,9 @@ export function UpdateSettings() {
   }
 
   return (
-    <div className="space-y-3 text-[13px]">
-      <div className="flex items-center gap-3 rounded-[12px] border border-line bg-surface px-3 py-2.5">
+    <div className="space-y-5 text-[13px]">
+      <SettingCard>
+      <div className="flex items-center gap-3 px-4 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <span className="text-[15px] font-semibold tabular-nums">TT Manager {status.version}</span>
@@ -70,8 +72,8 @@ export function UpdateSettings() {
           <button className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[10px] border border-line px-3 py-2 font-medium hover:bg-panel disabled:opacity-50" disabled={busy} onClick={() => void bridge.check().then(setStatus)}><RefreshCw size={14} className={busy ? "animate-spin" : ""} /> Check for updates</button>
         )}
       </div>
-
-      <div>
+      <SettingSwitch label="Download updates automatically" checked={status.auto} onChange={(auto) => void bridge.set({ auto }).then(setStatus)} />
+      <div className="px-4 py-3">
         <label className="mb-1 block text-muted" htmlFor="update-server">Update server</label>
         <div className="flex items-center gap-2">
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.state === "checking" ? "bg-amber-400" : online ? "bg-emerald-400" : status.state === "idle" ? "bg-line" : "bg-red-500"}`} title={online ? `Online · has ${status.latest}` : status.state === "checking" ? "Checking" : status.state === "idle" ? "" : "Offline"} aria-hidden />
@@ -91,10 +93,11 @@ export function UpdateSettings() {
         </div>
       </div>
 
-      <Switch label="Download updates automatically" checked={status.auto} onChange={(auto) => void bridge.set({ auto }).then(setStatus)} />
-      <Switch label="Share updates from this computer" checked={status.serving.on} onChange={(serve) => void bridge.set({ serve }).then(setStatus)} />
+      </SettingCard>
+      <SettingCard>
+      <SettingSwitch label="Share updates from this computer" checked={status.serving.on} onChange={(serve) => void bridge.set({ serve }).then(setStatus)} />
       {status.serving.on && (
-        <div className="rounded-[12px] border border-line bg-surface px-3 py-2">
+        <div className="px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate" title={status.serving.folder}>{status.serving.folder || "No folder chosen"}</span>
             <button className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border border-line px-2 py-1 text-[12px] hover:bg-panel" onClick={() => void bridge.chooseFolder().then(setStatus)}><FolderOpen size={13} /> Choose folder</button>
@@ -107,17 +110,7 @@ export function UpdateSettings() {
           </div>
         </div>
       )}
+      </SettingCard>
     </div>
-  );
-}
-
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-3 rounded-[12px] border border-line bg-surface px-3 py-2 text-[14px]">
-      <span>{label}</span>
-      <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`focus-ring relative h-6 w-11 shrink-0 rounded-full border transition ${checked ? "border-accent bg-accent" : "border-line bg-panel"}`} onClick={() => onChange(!checked)}>
-        <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-ink shadow-sm transition-transform ${checked ? "translate-x-5" : "translate-x-0"}`} />
-      </button>
-    </label>
   );
 }
