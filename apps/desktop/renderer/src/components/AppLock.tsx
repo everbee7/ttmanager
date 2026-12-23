@@ -52,7 +52,7 @@ export function LockScreen({ state }: { state: LockState }) {
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-5 bg-surface text-ink">
+    <div className="flex h-full flex-col items-center justify-center gap-5 sky text-ink">
       <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent/15 text-accent"><Lock size={28} /></span>
       <div className="text-[18px] font-semibold">TT Manager is locked</div>
       <form className={`flex items-center gap-2 ${wrong ? "anim-shake" : ""}`} onSubmit={(event) => void unlock(event)}>

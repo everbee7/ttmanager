@@ -13,17 +13,6 @@
   --urgent: 2 74% 50%;
 }
 
-.dark {
-  --surface: 230 31% 8%;
-  --panel: 228 29% 14%;
-  --line: 226 23% 24%;
-  --ink: 42 35% 94%;
-  --muted: 226 16% 66%;
-  --accent: 33 100% 50%;
-  --current: 45 100% 54%;
-  --urgent: 2 74% 50%;
-}
-
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 html {
@@ -237,23 +226,38 @@ button, a, [role="button"], [role="switch"], select, summary { transition: backg
 @keyframes alarm-shake { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
 .alarm-shake { animation: alarm-shake 1.4s ease-in-out infinite; }
 
-/* The clock pages: frosted panes over a soft glow. Dialogs and menus lie outside and stay solid. */
-.glass {
+/* The app's window: one dark sky behind everything, coloured by the time of day (lib/sky.ts),
+   and panes of glass on it. Paper notes keep their own colours. */
+.app-glass { --line: 230 24% 29%; --muted: 230 24% 76%; color-scheme: dark; }
+.sky {
   background:
-    radial-gradient(42rem 34rem at 8% -6%, rgb(124 92 255 / 0.42), transparent 70%),
-    radial-gradient(38rem 32rem at 96% 12%, rgb(45 170 220 / 0.32), transparent 70%),
-    radial-gradient(46rem 34rem at 62% 112%, rgb(214 84 190 / 0.26), transparent 70%),
-    hsl(236 38% 11%);
+    radial-gradient(22rem 11rem at var(--sky-x, 50%) -3%, var(--sky-glow, transparent), transparent 70%),
+    radial-gradient(48rem 38rem at 6% -4%, var(--sky-left, transparent), transparent 72%),
+    radial-gradient(44rem 36rem at 98% 10%, var(--sky-right, transparent), transparent 72%),
+    radial-gradient(52rem 36rem at 60% 112%, var(--sky-low, transparent), transparent 72%),
+    var(--sky-base, #0c0e1d);
 }
-.glass .bg-panel {
-  background: linear-gradient(140deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05));
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  backdrop-filter: blur(22px) saturate(150%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 16px 40px rgb(6 4 30 / 0.28);
+.sky-body { filter: drop-shadow(0 0 9px var(--sky-glow)) drop-shadow(0 0 3px var(--sky-glow)); transition: left 1s linear, top 1s linear; }
+.glass-bar { background: rgb(160 178 255 / 0.06); }
+/* No blur on the panes in a page: only smooth colour lies behind them, and a board has hundreds. */
+.app-glass :is(.bg-panel, .bg-panel\/80):not(.note-paper *) {
+  background: linear-gradient(140deg, rgb(178 192 255 / 0.15), rgb(150 168 255 / 0.07));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 12px 32px rgb(4 4 22 / 0.22);
 }
-.glass .bg-surface, .glass .input { background: rgb(255 255 255 / 0.08); }
-.glass .hover\:bg-surface:hover { background: rgb(255 255 255 / 0.1); }
-.glass .border-line, .glass .input { border-color: rgb(255 255 255 / 0.15); }
-.glass .text-muted { color: rgb(226 228 255 / 0.68); }
-.glass .glass-solid { background: hsl(236 34% 19% / 0.97); }
-.glass .stroke-line { stroke: rgb(255 255 255 / 0.15); }
+/* A pane on a pane casts no wide shadow of its own. */
+.app-glass :is(.bg-panel, .bg-surface\/70) :is(.bg-panel, .bg-panel\/80):not(.note-paper *) { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 2px 8px rgb(4 4 22 / 0.18); }
+.app-glass .text-urgent:not(.note-paper *) { color: hsl(2 90% 71%); }
+.app-glass :is(.bg-surface, .input):not(.note-paper *) { background-color: rgb(190 202 255 / 0.09); }
+.app-glass :is(.bg-surface\/50, .bg-surface\/60, .bg-surface\/70, .bg-panel\/60, .bg-panel\/70):not(.note-paper *) { background-color: rgb(190 202 255 / 0.05); }
+.app-glass :is(.hover\:bg-surface, .hover\:bg-panel, .hover\:bg-surface\/60, .hover\:bg-surface\/70):hover:not(.note-paper *) { background-color: rgb(190 202 255 / 0.13); }
+.app-glass :is(.border-line, .input:not(:focus, [aria-invalid="true"])):not(.note-paper *, :hover, :focus) { border-color: rgb(255 255 255 / 0.13); }
+.app-glass .divide-line:not(.note-paper *) > :not([hidden]) ~ :not([hidden]) { border-color: rgb(255 255 255 / 0.1); }
+.app-glass .stroke-line { stroke: rgb(255 255 255 / 0.15); }
+/* What floats over a page is thicker glass, and blurs what is under it. */
+.app-glass :is(.anim-popover, .anim-dialog, .anim-panel, .anim-drop, .anim-menu, .glass-solid):not(.note-paper) {
+  background: linear-gradient(140deg, rgb(178 192 255 / 0.1), rgb(150 168 255 / 0.03)), hsl(231 42% 14% / 0.85);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 24px 60px rgb(2 2 14 / 0.5);
+}
+.app-glass option { background: hsl(232 34% 15%); color: hsl(var(--ink)); }

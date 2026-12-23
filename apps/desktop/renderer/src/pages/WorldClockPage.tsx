@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { messageOf, toast } from "@/lib/toast";
 import { useNow } from "@/lib/useNow";
+import { hourIn, skyAt } from "@/lib/sky";
 import { bestTime, clockText, dayText, differenceText, firstClocks, hourKind, localZone, offsetText, placeOfZone, shortZone, type HourKind, type Place } from "@/lib/worldClock";
 
 const HOUR = 3_600_000;
@@ -255,7 +256,7 @@ function Who({ clock, at, home, homeZone, hours24, renaming, onRename, onRenameS
   const { date } = wallClock(at, clock.zone);
   const otherDay = date !== wallClock(at, homeZone).date;
   const offset = zoneOffset(at, clock.zone);
-  const night = hourKind(at, clock.zone) === "night";
+  const night = skyAt(hourIn(at, clock.zone)).body === "moon";
   return (
     <div
       className="flex min-w-0 cursor-grab items-center gap-2 active:cursor-grabbing"
