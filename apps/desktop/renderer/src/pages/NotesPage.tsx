@@ -323,7 +323,7 @@ export function NotesPage() {
               </div>
               <span data-menu-button className="shrink-0"><BarButton label="Labels" active={labelMenu === "list"} onClick={() => setLabelMenu(labelMenu === "list" ? null : "list")}><Tag size={13} /></BarButton></span>
               {labelMenu === "list" && (
-                <div ref={menuRef} className="absolute right-2 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line bg-panel shadow-panel">
+                <div ref={menuRef} className="absolute right-2 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line glass-solid bg-panel shadow-panel">
                   <LabelMenu labels={labels} chosen={activeFilter} onToggle={toggleFilter} onChanged={() => void refresh()} />
                 </div>
               )}
@@ -443,7 +443,7 @@ export function NotesPage() {
                   </button>
                 </span>
                 {labelMenu === "note" && (
-                  <div ref={menuRef} className="absolute left-5 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line bg-panel shadow-panel">
+                  <div ref={menuRef} className="absolute left-5 top-full z-20 mt-1 w-[230px] rounded-[10px] border border-line glass-solid bg-panel shadow-panel">
                     <LabelMenu labels={labels} chosen={selected.labels} onToggle={toggleLabel} onChanged={() => void refresh()} />
                   </div>
                 )}

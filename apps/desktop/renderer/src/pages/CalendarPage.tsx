@@ -124,10 +124,10 @@ export function CalendarPage() {
           <LoadError title="The calendar could not be loaded" message={messageOf(error)} retrying={isFetching} onRetry={() => void refetch()} />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-            <div className="grid shrink-0 grid-cols-7 gap-px overflow-hidden rounded-t-[12px] border border-b-0 border-line bg-line">
-              {WEEKDAYS.map((day) => <div key={day} className="bg-surface px-3 py-2 text-[12px] font-medium text-muted">{day}</div>)}
+            <div className="grid shrink-0 grid-cols-7 gap-px overflow-hidden rounded-t-[12px] border border-line">
+              {WEEKDAYS.map((day) => <div key={day} className="bg-surface/60 px-3 py-2 text-[12px] font-medium text-muted">{day}</div>)}
             </div>
-            <div key={monthKey} className="anim-fade grid min-h-[480px] flex-1 grid-cols-7 grid-rows-6 gap-px overflow-hidden rounded-b-[12px] border border-line bg-line">
+            <div key={monthKey} className="anim-fade grid min-h-[480px] flex-1 grid-cols-7 grid-rows-6 gap-px overflow-hidden rounded-b-[12px] border border-t-0 border-line">
               {days.map((day) => {
                 const key = format(day, "yyyy-MM-dd");
                 const items = byDay.get(key);
@@ -137,7 +137,7 @@ export function CalendarPage() {
                 return (
                   <button
                     key={key}
-                    className={`relative min-h-0 overflow-hidden p-1.5 text-left outline-none transition-colors duration-150 hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${today ? "bg-current/10" : "bg-panel"} ${chosen ? "ring-2 ring-inset ring-accent" : ""}`}
+                    className={`relative min-h-0 overflow-hidden p-1.5 text-left shadow-[1px_1px_0_0_rgb(255_255_255/.09)] outline-none transition-colors duration-150 hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${today ? "bg-current/10" : day.getMonth() === monthStart.getMonth() ? "bg-surface/50" : ""} ${chosen ? "ring-2 ring-inset ring-accent" : ""}`}
                     onClick={() => setSelected(day)}
                     onDoubleClick={() => navigate(`/timeline?day=${key}`)}
                     aria-label={format(day, "EEEE, MMMM d")}

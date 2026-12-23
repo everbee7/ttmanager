@@ -489,7 +489,7 @@ function SelectionBar({ count, steps, onMove, onDone, onDelete, onClear }: { cou
   const button = "focus-ring inline-flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium transition hover:bg-surface";
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center">
-      <div className="anim-rise pointer-events-auto flex items-center gap-1 rounded-[14px] border border-accent/50 bg-panel p-1.5 shadow-[0_16px_40px_rgba(0,0,0,.5)]" role="toolbar" aria-label="Selected tasks">
+      <div className="anim-rise pointer-events-auto flex items-center gap-1 rounded-[14px] border border-accent/50 glass-solid bg-panel p-1.5 shadow-[0_16px_40px_rgba(0,0,0,.5)]" role="toolbar" aria-label="Selected tasks">
         <span className="px-3 text-[13px] font-semibold tabular-nums text-accent" aria-live="polite">{count} selected</span>
         <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger asChild><button type="button" className={button}><ArrowRightLeft size={15} /> Move to</button></Popover.Trigger>
