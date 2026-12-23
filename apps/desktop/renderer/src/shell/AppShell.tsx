@@ -15,6 +15,7 @@ import { useNow } from "@/lib/useNow";
 import { clockText } from "@/lib/worldClock";
 import { formatClock } from "@/components/ui";
 import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
+import { SkyStrip, TopClock, useSky } from "./Sky";
 import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
 
 const SIDEBAR = { width: 232, min: 190, max: 380 };
@@ -46,6 +47,8 @@ export function AppShell() {
   const commandPaletteOpen = useUiStore((state) => state.commandPaletteOpen);
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const { data } = useQuery({ queryKey: ["snapshot"], queryFn: getSnapshot, refetchInterval: 30_000 });
+  const zone = data?.settings.defaultTimezone;
+  const { sky, now } = useSky(zone);
   const activeMutations = useIsMutating();
   const [showActivity, setShowActivity] = useState(false);
   const lock = useAppLock();
@@ -59,11 +62,6 @@ export function AppShell() {
     const timer = window.setTimeout(() => setShowActivity(true), 180);
     return () => window.clearTimeout(timer);
   }, [loadingLabel]);
-  useEffect(() => {
-    const theme = data?.settings.theme ?? "dark";
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && prefersDark));
-  }, [data?.settings.theme]);
   useEffect(() => {
     const unsubscribeNavigate = window.tt?.onNavigate?.((path) => navigate(path)) ?? (() => undefined);
     const onKeyDown = (event: KeyboardEvent) => {
@@ -85,11 +83,11 @@ export function AppShell() {
   }, [navigate, setCommandPaletteOpen, locked]);
   useEffect(() => { if (locked) setCommandPaletteOpen(false); }, [locked, setCommandPaletteOpen]);
   // Locked: nothing of the app is on the page, only the lock.
-  if (!lock) return <div className="h-full bg-surface" />;
+  if (!lock) return <div className="sky h-full" />;
   if (lock.locked) return <LockScreen state={lock} />;
   return (
-    <div className="flex h-full overflow-hidden bg-surface text-ink">
-      <motion.aside animate={{ width: collapsed ? 72 : sidebarWidth }} transition={{ duration: sidebarDragging ? 0 : 0.16 }} className="relative flex shrink-0 flex-col border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
+    <div className="sky flex h-full overflow-hidden text-ink">
+      <motion.aside animate={{ width: collapsed ? 72 : sidebarWidth }} transition={{ duration: sidebarDragging ? 0 : 0.16 }} className="relative flex shrink-0 flex-col border-r border-line glass-bar px-3 py-3">
         {!collapsed && <ResizeHandle label="Sidebar width" width={sidebarWidth} min={SIDEBAR.min} max={SIDEBAR.max} reset={SIDEBAR.width} onChange={setSidebarWidth} onDragging={setSidebarDragging} className="absolute -right-[5px] bottom-0 top-0" />}
         <div className={`mb-4 flex shrink-0 items-center ${collapsed ? "justify-center" : "justify-between"}`}>
           {!collapsed && (
@@ -116,25 +114,26 @@ export function AppShell() {
         </nav>
       </motion.aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex h-14 items-center justify-between border-b border-line bg-panel/90 px-5">
-          <button className="focus-ring flex items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-left text-muted hover:border-accent hover:text-ink" onClick={() => setCommandPaletteOpen(true)}>
+        <header className="relative flex h-14 items-center justify-between border-b border-line glass-bar px-5">
+          <button className="focus-ring flex shrink-0 items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-left text-muted hover:border-accent hover:text-ink" onClick={() => setCommandPaletteOpen(true)}>
             <Search size={16} />
             <span className="w-72 text-[13px]">Search tasks, periods, tags, and notes</span>
             <kbd className="rounded border border-line px-1.5 py-0.5 text-[11px]">Ctrl K</kbd>
           </button>
-          <div className="flex items-center gap-3">
-            <span className="text-[12px] text-muted">{data?.settings.defaultTimezone ?? "America/Denver"}</span>
+          <SkyStrip sky={sky} now={now} />
+          <div className="flex shrink-0 items-center gap-3">
+            {zone && <TopClock now={now} zone={zone} hours24={data?.settings.timeFormat === "24h"} />}
             <LockButton state={lock} />
           </div>
           {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
           {/* Changing tabs within a hub keeps its place on screen. */}
-          <div key={hub?.id ?? location.pathname} className={`anim-page h-full ${hub?.id === "clock" ? "glass" : ""}`}>
+          <div key={hub?.id ?? location.pathname} className="anim-page h-full">
             <Outlet />
           </div>
         </main>
-        <footer className="flex h-8 items-center justify-between border-t border-line bg-panel px-5 text-[12px] text-muted">
+        <footer className="flex h-8 items-center justify-between border-t border-line glass-bar px-5 text-[12px] text-muted">
           <span className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5">{showActivity && loadingLabel ? <><span className="h-3 w-3 shrink-0 rounded-full border-2 border-accent border-t-transparent anim-spin" /> {loadingLabel}</> : "Scheduler active"}</span>
             <FooterTimer onOpen={() => navigate("/timer")} />
