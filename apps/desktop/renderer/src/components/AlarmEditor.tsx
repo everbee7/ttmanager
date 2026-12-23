@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { ALARM_SOUNDS, nextRing, untilText, wallClock, type Alarm, type AlarmSound } from "../../../electron/src/alarmTime";
 import { DateField } from "@/components/DateTimeFields";
 import { PlaceSearch } from "@/components/PlaceSearch";
-import { Choices, Kbd, Switch } from "@/components/ui";
+import { Choices, Switch } from "@/components/ui";
 import { playAlarm, SOUND_NAMES } from "@/lib/alarmSound";
 import { useNow } from "@/lib/useNow";
 import { clockText, dayName, placeOfZone, shortZone } from "@/lib/worldClock";
@@ -162,8 +162,8 @@ function Form({ start, dirtyRef, hours24, saving, error, onSave, onClose }: Omit
 
       <div className="flex items-center gap-2 border-t border-line px-5 py-3.5">
         <span className="min-w-0 flex-1 text-[13px] text-urgent" role={error ? "alert" : undefined}>{error}</span>
-        <button type="button" className="focus-ring inline-flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[13px] text-muted transition hover:bg-surface hover:text-ink" onClick={onClose}>Cancel <Kbd>Esc</Kbd></button>
-        <button type="submit" className="focus-ring inline-flex min-w-[96px] items-center justify-center gap-2 rounded-[10px] bg-accent px-3.5 py-2 text-[13px] font-semibold text-surface transition hover:brightness-110 disabled:opacity-50" disabled={next === null || saving}>{saving ? <LoaderCircle size={15} className="anim-spin" /> : <>Save <Kbd dark>Enter</Kbd></>}</button>
+        <button type="button" className="focus-ring inline-flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[13px] text-muted transition hover:bg-surface hover:text-ink" onClick={onClose}>Cancel</button>
+        <button type="submit" className="focus-ring inline-flex min-w-[96px] items-center justify-center gap-2 rounded-[10px] bg-accent px-3.5 py-2 text-[13px] font-semibold text-surface transition hover:brightness-110 disabled:opacity-50" disabled={next === null || saving}>{saving ? <LoaderCircle size={15} className="anim-spin" /> : "Save"}</button>
       </div>
     </form>
   );

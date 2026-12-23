@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Kbd } from "./ui";
 
 export type ConfirmChoice = { label: string; tone?: "plain" | "danger" | "accent"; onPick: () => void };
 
@@ -39,13 +38,13 @@ export function ConfirmDialog({ open, onCancel, ...asked }: Props) {
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
-  const several = choices.length > 1;
-  const cancel = <button type="button" className="focus-ring inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] text-muted transition hover:bg-surface hover:text-ink" onClick={onCancel} autoFocus={careful}>Cancel <Kbd>Esc</Kbd></button>;
+  const cancel = <button type="button" className="focus-ring inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13px] text-muted transition hover:bg-surface hover:text-ink" onClick={onCancel} autoFocus={careful}>Cancel</button>;
+  // The first answer stands at the right end, where the eye ends up.
   const answers = choices.map((choice, index) => (
     <button key={choice.label} type="button" className={`focus-ring inline-flex items-center justify-center gap-2 rounded-[10px] px-3 py-2 text-[13px] transition ${tones[choice.tone ?? "plain"]}`} onClick={choice.onPick} autoFocus={!careful && index === 0}>
-      {choice.label} {!careful && index === 0 && <Kbd dark={choice.tone === "accent"}>Enter</Kbd>}
+      {choice.label}
     </button>
-  ));
+  )).reverse();
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <Dialog.Portal>
@@ -59,12 +58,7 @@ export function ConfirmDialog({ open, onCancel, ...asked }: Props) {
         >
           <Dialog.Title className="break-words text-[16px] font-semibold">{title}</Dialog.Title>
           {detail && <p className="mt-1.5 line-clamp-4 break-words text-[13px] text-muted">{detail}</p>}
-          {several ? (
-            <>
-              <div className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}>{answers}</div>
-              <div className="mt-2 flex justify-end">{cancel}</div>
-            </>
-          ) : <div className="mt-5 flex justify-end gap-2">{cancel}{answers}</div>}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">{cancel}{answers}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
