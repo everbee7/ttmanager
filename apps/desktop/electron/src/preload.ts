@@ -6,6 +6,7 @@ type ApiRequest =
   | { type: "task.update"; payload: unknown }
   | { type: "task.complete"; payload: { id: string; completed: boolean } }
   | { type: "task.delete"; payload: { id: string } }
+  | { type: "tasks.delete" | "tasks.restore"; payload: { ids: string[] } }
   | { type: "taskType.create"; payload: unknown }
   | { type: "taskType.update"; payload: unknown }
   | { type: "taskType.delete"; payload: { id: string } }
@@ -50,6 +51,8 @@ contextBridge.exposeInMainWorld("tt", {
   createTask: (payload: CreateTaskInput) => invoke({ type: "task.create", payload }),
   updateTask: (payload: unknown) => invoke({ type: "task.update", payload }),
   completeTask: (id: string, completed: boolean) => invoke({ type: "task.complete", payload: { id, completed } }),
+  deleteTasks: (ids: string[]) => invoke({ type: "tasks.delete", payload: { ids } }),
+  restoreTasks: (ids: string[]) => invoke({ type: "tasks.restore", payload: { ids } }),
   deleteTask: (id: string) => invoke({ type: "task.delete", payload: { id } }),
   createTaskType: (payload: unknown) => invoke({ type: "taskType.create", payload }),
   updateTaskType: (payload: unknown) => invoke({ type: "taskType.update", payload }),
@@ -87,6 +90,19 @@ contextBridge.exposeInMainWorld("tt", {
     test: (id: string) => ipcRenderer.invoke("reminders:test", id),
     restart: (id: string) => ipcRenderer.invoke("reminders:restart", id),
     hold: (id: string, held: boolean) => ipcRenderer.invoke("reminders:hold", id, held)
+  },
+  alarms: {
+    list: () => ipcRenderer.invoke("alarms:list"),
+    save: (alarm: unknown) => ipcRenderer.invoke("alarms:save", alarm),
+    remove: (id: string) => ipcRenderer.invoke("alarms:remove", id),
+    enable: (id: string, enabled: boolean) => ipcRenderer.invoke("alarms:enable", id, enabled),
+    skip: (id: string, skip: boolean) => ipcRenderer.invoke("alarms:skip", id, skip),
+    onChange: (handler: (alarms: unknown) => void) => subscribe("alarms:changed", handler),
+    // For the ringing window.
+    ringing: () => ipcRenderer.invoke("alarms:ringing"),
+    stop: (id: string) => ipcRenderer.invoke("alarms:stop", id),
+    snooze: (id: string, minutes: number) => ipcRenderer.invoke("alarms:snooze", id, minutes),
+    onRing: (handler: (ringing: unknown) => void) => subscribe("alarms:ring", handler)
   },
   worklog: {
     status: () => ipcRenderer.invoke("worklog:status")

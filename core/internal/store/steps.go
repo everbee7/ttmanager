@@ -127,7 +127,8 @@ func clearOrphanedTaskSteps(tx *sql.Tx, steps []BoardStep) error {
 		active = append(active, step.ID)
 		placeholders = append(placeholders, "?")
 	}
-	query := `UPDATE tasks SET step_id=NULL WHERE step_id IS NOT NULL`
+	// A deleted task keeps its column: undoing the deletion brings both back.
+	query := `UPDATE tasks SET step_id=NULL WHERE step_id IS NOT NULL AND deleted_at_utc IS NULL`
 	if len(placeholders) > 0 {
 		query += ` AND step_id NOT IN (` + strings.Join(placeholders, ",") + `)`
 	}

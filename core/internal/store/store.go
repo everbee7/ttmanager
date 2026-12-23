@@ -87,7 +87,9 @@ type Settings struct {
 	ActivityIdleMinutes     int                `json:"activityIdleMinutes"`
 	WindowTools             WindowTools        `json:"windowTools"`
 	// ShowWeeklyPlan puts the weekly plan in the menu.
-	ShowWeeklyPlan bool `json:"showWeeklyPlan"`
+	ShowWeeklyPlan bool         `json:"showWeeklyPlan"`
+	Alarms         []Alarm      `json:"alarms"`
+	WorldClocks    []WorldClock `json:"worldClocks"`
 }
 
 type NotificationHistory struct {
@@ -549,6 +551,33 @@ func (s *Store) DeleteTask(id string) error {
 	}
 	_, err := s.db.Exec(`UPDATE tasks SET deleted_at_utc=?, updated_at_utc=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339), id)
 	return err
+}
+
+// DeleteTasks takes several tasks off the board in one go. RestoreTasks brings them back.
+func (s *Store) DeleteTasks(ids []string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	return s.markTasks(ids, `UPDATE tasks SET deleted_at_utc=?, updated_at_utc=? WHERE id=? AND deleted_at_utc IS NULL`, now, now)
+}
+
+func (s *Store) RestoreTasks(ids []string) error {
+	return s.markTasks(ids, `UPDATE tasks SET deleted_at_utc=NULL, updated_at_utc=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339))
+}
+
+func (s *Store) markTasks(ids []string, statement string, values ...any) error {
+	if len(ids) == 0 {
+		return errors.New("task ids are required")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		if _, err := tx.Exec(statement, append(append([]any{}, values...), id)...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) CreatePeriod(input CreatePeriodInput) (TimePeriod, error) {

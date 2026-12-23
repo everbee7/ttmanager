@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { Alarm, AlarmView, RingingAlarm } from "../../electron/src/alarmTime";
 
 /** What the hidden listening window is told to do. */
 export type ListenCommand =
@@ -14,6 +15,8 @@ declare global {
       createTask: (payload: CreateTaskInput) => Promise<ApiResponse<unknown>>;
       updateTask: (payload: UpdateTaskInput) => Promise<ApiResponse<unknown>>;
       completeTask: (id: string, completed: boolean) => Promise<ApiResponse<unknown>>;
+      deleteTasks: (ids: string[]) => Promise<ApiResponse<unknown>>;
+      restoreTasks: (ids: string[]) => Promise<ApiResponse<unknown>>;
       deleteTask: (id: string) => Promise<ApiResponse<unknown>>;
       createTaskType: (payload: CreateTaskTypeInput) => Promise<ApiResponse<unknown>>;
       updateTaskType: (payload: UpdateTaskTypeInput) => Promise<ApiResponse<unknown>>;
@@ -51,6 +54,18 @@ declare global {
         test: (id: string) => Promise<void>;
         restart: (id: string) => Promise<void>;
         hold: (id: string, held: boolean) => Promise<void>;
+      };
+      alarms?: {
+        list: () => Promise<AlarmView[]>;
+        save: (alarm: Partial<Alarm>) => Promise<AlarmView[]>;
+        remove: (id: string) => Promise<AlarmView[]>;
+        enable: (id: string, enabled: boolean) => Promise<AlarmView[]>;
+        skip: (id: string, skip: boolean) => Promise<AlarmView[]>;
+        onChange: (handler: (alarms: AlarmView[]) => void) => () => void;
+        ringing: () => Promise<RingingAlarm[]>;
+        stop: (id: string) => Promise<void>;
+        snooze: (id: string, minutes: number) => Promise<void>;
+        onRing: (handler: (ringing: RingingAlarm[]) => void) => () => void;
       };
       worklog: { status: () => Promise<WorklogStatus> };
       windowTools: {

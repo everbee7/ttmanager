@@ -7,6 +7,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import http from "node:http";
 import { AlertWindows } from "./alerts";
+import { Alarms } from "./alarms";
+import { type Alarm } from "./alarmTime";
 import { ActivityTracker } from "./worklog";
 import { BREAK_RESET_MS, IntervalReminderScheduler, type IntervalReminder, type PresenceSnapshot } from "./intervalReminders";
 import { CountdownTimer, type TimerState } from "./timer";
@@ -35,6 +37,7 @@ type NotificationSettings = {
   quietHoursStart?: string;
   quietHoursEnd?: string;
   intervalReminders?: IntervalReminder[];
+  alarms?: Alarm[];
   hideAlertsFromCapture?: boolean;
   activityTrackingEnabled?: boolean;
   activityIdleMinutes?: number;
@@ -63,6 +66,18 @@ const alerts = new AlertWindows({
   iconPath: () => appIconPath(),
   hideFromCapture: () => appSettings.hideAlertsFromCapture !== false,
   isQuitting: () => allowQuit
+});
+
+const alarms = new Alarms({
+  backend: requestBackend,
+  createWindow: createToolWindow,
+  isMain: (event) => isMainWindow(event),
+  hideFromCapture: () => appSettings.hideAlertsFromCapture !== false,
+  changed: (list) => {
+    sendToMain("alarms:changed", list);
+    updateTrayTooltip();
+  },
+  log: (message) => logMessage(message)
 });
 
 const activityTracker = new ActivityTracker(
@@ -187,7 +202,7 @@ const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCapt
 const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked(), lock: () => appLock.lock().locked, askPin: () => { showMainWindow(); sendToMain("lock:ask", null); }, openApp: () => showMainWindow() });
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater, alarms } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -599,12 +614,14 @@ function broadcastTimer(state: TimerState) {
 function updateTrayTooltip(state = countdownTimer.get()) {
   if (!tray) return;
   const base = notificationsPaused ? "TT Manager - alerts muted" : "TT Manager";
+  const lines = [base];
   if (state.status === "running" && state.endsAtMs) {
     const ends = new Date(state.endsAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    tray.setToolTip(`${base}\nTimer${state.label ? ` "${state.label}"` : ""} ends at ${ends}`);
-  } else {
-    tray.setToolTip(base);
+    lines.push(`Timer${state.label ? ` "${state.label.slice(0, 30)}"` : ""} ends at ${ends}`);
   }
+  const alarm = alarms.next();
+  if (alarm?.nextMs) lines.push(`Alarm ${new Date(alarm.nextMs).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`);
+  tray.setToolTip(lines.join("\n"));
 }
 
 function formatMinutes(minutes: number) {
@@ -627,7 +644,11 @@ async function refreshSettings() {
   appSettings = response.data;
   intervalReminders.setReminders(appSettings.intervalReminders ?? []);
   windowTools.apply(appSettings.windowTools);
-  if (previousHide !== appSettings.hideAlertsFromCapture) alerts.applyCaptureProtection();
+  if (!alarms.isLoaded()) alarms.load(appSettings.alarms);
+  if (previousHide !== appSettings.hideAlertsFromCapture) {
+    alerts.applyCaptureProtection();
+    alarms.applyCaptureProtection();
+  }
   return true;
 }
 
@@ -741,7 +762,7 @@ ipcMain.handle("data:export", (_event, format: "json" | "csv") => dataTransfer.s
 ipcMain.handle("data:backup", () => dataTransfer.save("backup"));
 ipcMain.handle("data:restore", async () => {
   const result = await dataTransfer.restore();
-  if (result.status === "restored") void refreshSettings();
+  if (result.status === "restored") void refreshSettings().then((ok) => { if (ok) alarms.load(appSettings.alarms); });
   return result;
 });
 ipcMain.handle("data:showInFolder", (_event, filePath: string) => dataTransfer.showInFolder(filePath));
@@ -792,6 +813,7 @@ app.on("will-quit", () => {
   recorder.dispose();
   transcriber.dispose();
   updater.dispose();
+  alarms.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
@@ -821,6 +843,7 @@ powerMonitor.on("suspend", () => {
 powerMonitor.on("resume", () => {
   systemSuspended = false;
   activityTracker.onResume();
+  alarms.tick();
   void pollReminders();
 });
 powerMonitor.on("shutdown", () => {

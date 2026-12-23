@@ -42,6 +42,8 @@ func (s *Store) settings() Settings {
 		ActivityIdleMinutes:     clampInt(atoiDefault(values["activityIdleMinutes"], 10), 1, 120),
 		WindowTools:             parseWindowTools(values["windowTools"]),
 		ShowWeeklyPlan:          values["showWeeklyPlan"] == "true",
+		Alarms:                  parseAlarms(values["alarms"]),
+		WorldClocks:             parseWorldClocks(values["worldClocks"]),
 	}
 }
 
@@ -56,7 +58,7 @@ func clampInt(value, low, high int) int {
 }
 
 func defaultSettings() Settings {
-	return Settings{Theme: "system", DefaultTimezone: "America/Denver", MinimizeToTray: true, CloseToTray: true, SnapIntervalMinutes: 15, TimeFormat: "12h", NotificationsEnabled: true, PeriodNotifications: true, TaskNotifications: true, QuietHoursStart: "22:00", QuietHoursEnd: "07:00", DefaultSnoozeMinutes: 15, BoardSteps: defaultBoardSteps(), IntervalReminders: defaultIntervalReminders(), HideAlertsFromCapture: true, ActivityTrackingEnabled: true, ActivityIdleMinutes: 10, WindowTools: defaultWindowTools()}
+	return Settings{Theme: "system", DefaultTimezone: "America/Denver", MinimizeToTray: true, CloseToTray: true, SnapIntervalMinutes: 15, TimeFormat: "12h", NotificationsEnabled: true, PeriodNotifications: true, TaskNotifications: true, QuietHoursStart: "22:00", QuietHoursEnd: "07:00", DefaultSnoozeMinutes: 15, BoardSteps: defaultBoardSteps(), IntervalReminders: defaultIntervalReminders(), HideAlertsFromCapture: true, ActivityTrackingEnabled: true, ActivityIdleMinutes: 10, WindowTools: defaultWindowTools(), Alarms: []Alarm{}}
 }
 
 func (s *Store) taskTypes() []TaskType {
