@@ -41,6 +41,7 @@ func (s *Store) settings() Settings {
 		ActivityTrackingEnabled: values["activityTrackingEnabled"] != "false",
 		ActivityIdleMinutes:     clampInt(atoiDefault(values["activityIdleMinutes"], 10), 1, 120),
 		WindowTools:             parseWindowTools(values["windowTools"]),
+		ShowWeeklyPlan:          values["showWeeklyPlan"] == "true",
 	}
 }
 

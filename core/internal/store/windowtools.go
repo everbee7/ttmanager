@@ -50,7 +50,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 7
+const windowToolsVersion = 8
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -70,7 +70,7 @@ func defaultWindowTools() WindowTools {
 			CopyText:     "Ctrl+Alt+C",
 			Screenshot:   "Ctrl+Alt+P",
 			RegionText:   "Ctrl+Alt+X",
-			RegionShot:   "Ctrl+Alt+A",
+			RegionShot:   "Ctrl+Alt+Z",
 			PinShot:      "Ctrl+Alt+F",
 			ColorPick:    "Ctrl+Alt+I",
 			ClipHistory:  "Ctrl+Alt+V",
@@ -160,13 +160,20 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 		// Lock the app.
 		fill(&tools.Hotkeys.LockApp, defaults.Hotkeys.LockApp)
 	}
-	// Version 7: showing and hiding the desktop notes get a shortcut each, in place of the
-	// one that did both. One the user moved elsewhere is theirs and stays.
-	if tools.Hotkeys.ToggleNotes == "Ctrl+Alt+H" {
-		tools.Hotkeys.ToggleNotes = ""
+	if tools.Version < 7 {
+		// Showing and hiding the desktop notes get a shortcut each, in place of the one
+		// that did both. One the user moved elsewhere is theirs and stays.
+		if tools.Hotkeys.ToggleNotes == "Ctrl+Alt+H" {
+			tools.Hotkeys.ToggleNotes = ""
+		}
+		fill(&tools.Hotkeys.ShowNotes, defaults.Hotkeys.ShowNotes)
+		fill(&tools.Hotkeys.HideNotes, defaults.Hotkeys.HideNotes)
 	}
-	fill(&tools.Hotkeys.ShowNotes, defaults.Hotkeys.ShowNotes)
-	fill(&tools.Hotkeys.HideNotes, defaults.Hotkeys.HideNotes)
+	// Version 8: "Screenshot & annotate" moves to Ctrl+Alt+Z, unless the user changed it
+	// or uses that shortcut for something else.
+	if tools.Hotkeys.RegionShot == "Ctrl+Alt+A" && !taken["ctrl+alt+z"] {
+		tools.Hotkeys.RegionShot = defaults.Hotkeys.RegionShot
+	}
 	tools.Version = windowToolsVersion
 	return tools
 }
