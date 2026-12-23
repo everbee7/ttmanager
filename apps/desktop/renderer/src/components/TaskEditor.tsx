@@ -96,9 +96,10 @@ export function TaskEditor({ open, task, taskTypes, periods, defaultTimezone, sa
     onSave({
       id: task?.id,
       title: draft.title.trim(),
-      content: normalizeEditorHtml(draft.content),
+      // An update reads null as "not changed"; what was emptied is sent empty.
+      content: normalizeEditorHtml(draft.content) ?? (task ? "" : null),
       priority: draft.priority,
-      typeId: draft.typeId || null,
+      typeId: draft.typeId || (task ? "" : null),
       dueAtUtc,
       linkedPeriodIds: draft.linkedPeriodIds,
       recurrenceRule: task?.recurrenceRule ?? null,

@@ -86,6 +86,8 @@ type Settings struct {
 	ActivityTrackingEnabled bool               `json:"activityTrackingEnabled"`
 	ActivityIdleMinutes     int                `json:"activityIdleMinutes"`
 	WindowTools             WindowTools        `json:"windowTools"`
+	// ShowWeeklyPlan puts the weekly plan in the menu.
+	ShowWeeklyPlan bool `json:"showWeeklyPlan"`
 }
 
 type NotificationHistory struct {
@@ -430,6 +432,14 @@ func (s *Store) CompleteTask(id string, completed bool) (Task, error) {
 	return Task{}, errors.New("task not found")
 }
 
+// clearable reads a field of an update: left out it stays as it is, empty it is cleared.
+func clearable(value *string) *string {
+	if *value == "" {
+		return nil
+	}
+	return value
+}
+
 func (s *Store) UpdateTask(input UpdateTaskInput) (Task, error) {
 	if input.ID == "" {
 		return Task{}, errors.New("task id is required")
@@ -458,13 +468,13 @@ func (s *Store) UpdateTask(input UpdateTaskInput) (Task, error) {
 		title = *input.Title
 	}
 	if input.Content != nil {
-		content = input.Content
+		content = clearable(input.Content)
 	}
 	if input.Priority != nil {
 		priority = *input.Priority
 	}
 	if input.TypeID != nil {
-		typeID = input.TypeID
+		typeID = clearable(input.TypeID)
 	}
 	if input.DueAtUTC != nil {
 		if *input.DueAtUTC == "" {
@@ -633,7 +643,7 @@ func (s *Store) UpdatePeriod(input UpdatePeriodInput) (TimePeriod, error) {
 		title = *input.Title
 	}
 	if input.Description != nil {
-		description = input.Description
+		description = clearable(input.Description)
 	}
 	if input.StartAtUTC != nil {
 		startAt = *input.StartAtUTC
@@ -651,7 +661,7 @@ func (s *Store) UpdatePeriod(input UpdatePeriodInput) (TimePeriod, error) {
 		color = *input.Color
 	}
 	if input.Notes != nil {
-		notes = input.Notes
+		notes = clearable(input.Notes)
 	}
 	start, err := time.Parse(time.RFC3339, startAt)
 	if err != nil {

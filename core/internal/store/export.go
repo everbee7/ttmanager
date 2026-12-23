@@ -31,7 +31,7 @@ func (s *Store) UpdateSettings(values map[string]any) error {
 	allowed := map[string]bool{
 		"theme": true, "defaultTimezone": true, "startWithWindows": true, "minimizeToTray": true, "closeToTray": true, "snapIntervalMinutes": true, "timeFormat": true,
 		"notificationsEnabled": true, "periodNotifications": true, "taskNotifications": true, "quietHoursEnabled": true, "quietHoursStart": true, "quietHoursEnd": true, "defaultSnoozeMinutes": true,
-		"hideAlertsFromCapture": true, "activityTrackingEnabled": true, "activityIdleMinutes": true,
+		"hideAlertsFromCapture": true, "activityTrackingEnabled": true, "activityIdleMinutes": true, "showWeeklyPlan": true,
 	}
 	for key, value := range values {
 		if key == "windowTools" {
@@ -383,6 +383,7 @@ func ImportJSONSnapshot(db *sql.DB, path string) error {
 		"defaultSnoozeMinutes": intString(snapshot.Settings.DefaultSnoozeMinutes),
 		"boardSteps":           boardStepsString(snapshot.Settings.BoardSteps),
 		"intervalReminders":    intervalRemindersString(snapshot.Settings.IntervalReminders),
+		"showWeeklyPlan":       boolString(snapshot.Settings.ShowWeeklyPlan),
 		"windowTools":          restoredWindowTools(snapshot.Settings.WindowTools),
 	} {
 		if value != "" {
