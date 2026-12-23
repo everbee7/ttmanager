@@ -7,7 +7,7 @@ import type { Snapshot, WorldClock } from "@shared/contracts";
 import { addDays, isZone, momentOf, wallClock, zoneOffset } from "../../../electron/src/alarmTime";
 import { CalendarPopover } from "@/components/DateTimeFields";
 import { PlaceSearch } from "@/components/PlaceSearch";
-import { PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
 import { getSnapshot, updateSettings } from "@/lib/api";
 import { messageOf, toast } from "@/lib/toast";
 import { useNow } from "@/lib/useNow";
@@ -142,9 +142,9 @@ export function WorldClockPage() {
   const bestHere = best && best.from >= start && best.from < start + DAY ? { left: (best.from - start) / DAY, width: Math.min(1 - (best.from - start) / DAY, HOUR / DAY) } : null;
   const nowHere = picked !== null && now >= start && now < start + DAY ? (now - start) / DAY : null;
   const homeText = say(clockText(at, homeZone, hours24));
-  if (!data) return <div className="p-6"><PageHeader title="World clock" /></div>;
+  if (!data) return <div className="p-5"><PageHeader title="World clock" /></div>;
   return (
-    <div className="scroll-smooth-ui h-full overflow-auto p-6">
+    <div className="scroll-smooth-ui h-full overflow-auto p-5">
       <PageHeader title="World clock">
         <button type="button" className="focus-ring inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[13px] transition hover:bg-surface" onClick={copy}>{copied ? <Check size={15} className="text-accent" /> : <Copy size={15} />} {copied ? "Copied" : "Copy times"}</button>
       </PageHeader>
@@ -158,24 +158,35 @@ export function WorldClockPage() {
           </CalendarPopover>
           <button type="button" className="focus-ring grid h-full w-9 place-items-center rounded-r-[10px] text-muted hover:text-ink" onClick={() => goToDay(addDays(day, 1))} aria-label="Day after" title="Day after"><ChevronRight size={16} /></button>
         </div>
-        <button type="button" className={`focus-ring inline-flex h-10 items-center gap-2 rounded-[10px] border px-3.5 text-[14px] font-medium transition ${picked === null ? "border-accent/60 bg-accent/15 text-accent" : "border-line hover:bg-surface"}`} aria-pressed={picked === null} onClick={() => setPicked(null)}><span className={`h-2 w-2 rounded-full ${picked === null ? "bg-accent" : "bg-muted"}`} /> Now</button>
+        <button type="button" className={`focus-ring inline-flex h-10 items-center gap-2 rounded-[10px] border px-3.5 text-[14px] font-medium transition ${picked === null ? "border-white/40 bg-white/20" : "border-line hover:bg-white/10"}`} aria-pressed={picked === null} onClick={() => setPicked(null)}><span className={`h-2 w-2 rounded-full ${picked === null ? "bg-[#7ee7c7]" : "bg-muted"}`} /> Now</button>
       </div>
 
       {best && (
-        <button type="button" className="anim-fade focus-ring mb-4 flex w-full items-center gap-4 rounded-[14px] border border-[#34d399]/30 bg-[#34d399]/10 px-4 py-3 text-left transition hover:border-[#34d399]/70" onClick={() => setPicked(best.from)}>
-          <Sparkles size={20} className="shrink-0 text-[#34d399]" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold tabular-nums">Best time {say(clockText(best.from, homeZone, hours24))} – {say(clockText(best.to, homeZone, hours24))}<span className="ml-2 font-normal text-muted">{dayText(wallClock(best.from, homeZone).date)}</span></span>
-            <span className="block truncate text-[13px] text-muted">Working hours for {best.works === best.total ? `all ${best.total}` : `${best.works} of ${best.total}`}{best.outside.length > 0 && ` · not ${listed(best.outside)}`}</span>
+        <button type="button" className={`anim-fade focus-ring mb-4 flex w-full flex-wrap items-center gap-x-8 gap-y-3 rounded-[20px] border bg-panel px-5 py-4 text-left transition ${picked === best.from ? "!border-white/45" : "border-line hover:!border-white/35"}`} onClick={() => setPicked(best.from)}>
+          <span className="shrink-0">
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#7ee7c7]"><Sparkles size={13} /> Best time · {best.works} of {best.total} at work</span>
+            <span className="mt-1 block text-[22px] font-semibold leading-7 tabular-nums">{say(clockText(best.from, homeZone, hours24))} – {say(clockText(best.to, homeZone, hours24))}</span>
+            <span className="block text-[12px] text-muted">{dayText(wallClock(best.from, homeZone).date)}</span>
+          </span>
+          <span className="flex min-w-[260px] flex-1 flex-wrap gap-1.5">
+            {clocks.map((clock) => {
+              const works = !best.outside.includes(clock.id);
+              return (
+                <span key={clock.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] tabular-nums ${works ? "border-white/20 bg-white/[0.12] text-ink" : "border-white/[0.08] text-muted"}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${works ? "bg-[#7ee7c7]" : "bg-white/25"}`} />
+                  <span className="max-w-[120px] truncate">{nameOf(clock)}</span> {say(clockText(best.from, clock.zone, hours24))}
+                </span>
+              );
+            })}
           </span>
         </button>
       )}
 
-      <div className="relative rounded-[18px] border border-line bg-panel px-3 pb-3 pt-9 shadow-panel">
+      <div className="relative rounded-[20px] border border-line bg-panel px-3 pb-3 pt-9 shadow-panel">
         {clocks.map((clock, index) => (
           <div
             key={clock.id}
-            className={`${COLUMNS} group/row rounded-[12px] py-1.5 transition ${dragging === clock.id ? "opacity-40" : ""} ${over === clock.id && dragging !== clock.id ? "bg-accent/10" : ""}`}
+            className={`${COLUMNS} group/row rounded-[12px] py-1.5 transition ${dragging === clock.id ? "opacity-40" : ""} ${over === clock.id && dragging !== clock.id ? "bg-white/10" : ""}`}
             onDragOver={(event) => { if (dragging) { event.preventDefault(); setOver(clock.id); } }}
             onDrop={(event) => { event.preventDefault(); if (dragging) moveBefore(dragging, clock.id); setDragging(null); setOver(null); }}
           >
@@ -204,7 +215,7 @@ export function WorldClockPage() {
           <div className={`${COLUMNS} pointer-events-none absolute inset-x-3 bottom-3 top-0 !items-stretch`}>
             <span />
             <div className="relative">
-              {bestHere && <div className="absolute bottom-0 top-9 rounded-[8px] border-2 border-[#34d399]" style={{ left: `${bestHere.left * 100}%`, width: `${bestHere.width * 100}%` }} />}
+              {bestHere && <div className="absolute bottom-0 top-9 rounded-[12px] border border-white/55 bg-white/[0.14] shadow-[0_0_24px_rgba(126,231,199,.28)]" style={{ left: `${bestHere.left * 100}%`, width: `${bestHere.width * 100}%` }} />}
               {nowHere !== null && <div className="absolute bottom-0 top-9 w-px border-l border-dashed border-ink/50" style={{ left: `${nowHere * 100}%` }} />}
               <div className="absolute bottom-0 top-2 w-0" style={{ left: `${fraction * 100}%` }}>
                 <div className="absolute -left-px bottom-0 top-5 w-0.5 rounded-full bg-ink shadow-[0_0_0_1px_hsl(var(--panel))]" />
@@ -237,13 +248,6 @@ export function WorldClockPage() {
   );
 }
 
-/** "Tokyo and Singapore", "Tokyo, Singapore and 2 more". */
-function listed(names: string[]) {
-  if (names.length < 2) return names.join("");
-  if (names.length === 2) return names.join(" and ");
-  return names.length === 3 ? `${names[0]}, ${names[1]} and ${names[2]}` : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
-}
-
 type WhoProps = { clock: WorldClock; at: number; home: boolean; homeZone: string; hours24: boolean; renaming: boolean; onRename: (label: string) => void; onRenameStart: () => void; onRenameStop: () => void; onDragStart: () => void; onDragEnd: () => void };
 
 function Who({ clock, at, home, homeZone, hours24, renaming, onRename, onRenameStart, onRenameStop, onDragStart, onDragEnd }: WhoProps) {
@@ -260,7 +264,7 @@ function Who({ clock, at, home, homeZone, hours24, renaming, onRename, onRenameS
       onDragEnd={onDragEnd}
     >
       <GripVertical size={14} className="-ml-1 shrink-0 text-muted opacity-0 transition group-hover/row:opacity-70" aria-hidden="true" />
-      {night ? <Moon size={16} className="shrink-0 text-[#8b9bd9]" aria-label="Night" /> : <Sun size={16} className="shrink-0 text-current" aria-label="Day" />}
+      {night ? <Moon size={16} className="shrink-0 text-[#a5b4fc]" aria-label="Night" /> : <Sun size={16} className="shrink-0 text-[#fde9b0]" aria-label="Day" />}
       <div className="min-w-0 flex-1">
         {renaming ? (
           <input className="input h-7 py-0" defaultValue={nameOf(clock)} maxLength={60} autoFocus aria-label="Name" onFocus={(event) => event.currentTarget.select()} onBlur={(event) => onRename(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") onRename(event.currentTarget.value); if (event.key === "Escape") onRenameStop(); }} />
@@ -269,16 +273,16 @@ function Who({ clock, at, home, homeZone, hours24, renaming, onRename, onRenameS
       </div>
       <div className="shrink-0 text-right">
         <div className="text-[24px] font-semibold leading-7 tabular-nums">{time.clock}{time.half && <span className="ml-1 text-[12px] font-medium text-muted">{time.half}</span>}</div>
-        <div className={`text-[12px] tabular-nums ${otherDay ? "font-medium text-accent" : "text-muted"}`}>{dayText(date)}</div>
+        <div className={`text-[12px] tabular-nums ${otherDay ? "font-medium text-[#c4b5fd]" : "text-muted"}`}>{dayText(date)}</div>
       </div>
     </div>
   );
 }
 
 const CELL: Record<HourKind, string> = {
-  night: "bg-[#1c2244] text-[#8792c4]",
-  day: "bg-[#38447a] text-[#d5dbf7]",
-  work: "bg-[#f2b134] text-[#2a1c00]"
+  night: "bg-black/[0.12] text-white/40",
+  day: "bg-white/[0.09] text-white/75",
+  work: "bg-gradient-to-b from-[#b9c6ff]/50 to-[#8fa2ff]/35 text-white"
 };
 
 /** A day of a zone, hour by hour, lined up with the day of the clock at the top. */
@@ -290,12 +294,10 @@ const Strip = memo(function Strip({ zone, start, hours24 }: { zone: string; star
     return { hour, minutes: time.slice(3), date, kind: hourKind(at, zone), fresh: hour === 0 };
   }), [zone, start]);
   return (
-    <div className="flex h-[44px]" aria-hidden="true">
+    <div className="flex h-[44px] overflow-hidden rounded-[13px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.12)]" aria-hidden="true">
       {cells.map(({ hour, minutes, date, kind, fresh }, index) => {
-        const first = index === 0 || fresh;
-        const last = index === 23 || cells[index + 1].fresh;
         return (
-          <div key={index} className={`relative flex min-w-0 flex-1 flex-col items-center justify-center border-r leading-none tabular-nums ${last ? "border-transparent" : "border-black/15"} ${first ? "rounded-l-[9px]" : ""} ${last ? "rounded-r-[9px]" : ""} ${CELL[kind]}`} style={first && index ? { marginLeft: 3 } : undefined}>
+          <div key={index} className={`relative flex min-w-0 flex-1 flex-col items-center justify-center leading-none tabular-nums ${fresh && index ? "border-l border-white/40" : ""} ${CELL[kind]}`}>
             {fresh && index > 0 ? (
               <><span className="text-[9px] font-semibold uppercase">{dayText(date).slice(0, 3)}</span><span className="mt-0.5 text-[12px] font-semibold">{Number(date.slice(8))}</span></>
             ) : (

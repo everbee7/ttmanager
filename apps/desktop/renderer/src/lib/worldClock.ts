@@ -243,7 +243,7 @@ export function hourKind(at: number, zone: string): HourKind {
   return weekday > 0 && weekday < 6 && minute >= WORK.from && minute < WORK.to ? "work" : "day";
 }
 
-export type BestTime = { from: number; to: number; works: number; total: number; /** The clocks it does not suit. */ outside: string[] };
+export type BestTime = { from: number; to: number; works: number; total: number; /** The ids of the clocks it does not suit. */ outside: string[] };
 
 const HOUR = 3_600_000;
 const STEP = HOUR / 2;
@@ -267,7 +267,7 @@ export function bestTime(clocks: WorldClock[], after: number, ahead = 72 * HOUR)
   }
   if (!best || best.works.length < 2) return null;
   const { from, works } = best;
-  return { from, to: from + HOUR, works: works.length, total: clocks.length, outside: clocks.filter((clock) => !works.includes(clock)).map((clock) => clock.label || placeOfZone(clock.zone)) };
+  return { from, to: from + HOUR, works: works.length, total: clocks.length, outside: clocks.filter((clock) => !works.includes(clock)).map((clock) => clock.id) };
 }
 
 /** The time shown on a clock, split so that AM and PM can be set smaller. */
