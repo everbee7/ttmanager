@@ -146,13 +146,14 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
     onSave({
       id: period?.id,
       title: draft.title.trim(),
-      description: normalizeEditorHtml(draft.description),
+      // An update reads null as "not changed"; what was emptied is sent empty.
+      description: normalizeEditorHtml(draft.description) ?? (period ? "" : null),
       startAtUtc: zonedWallTimeToUtc(draft.startDate, draft.startTime, timezone),
       endAtUtc: zonedWallTimeToUtc(draft.endDate, draft.endTime, timezone),
       sourceTimezone: timezone,
       category: draft.category.trim() || "Work",
       color: draft.color,
-      notes: normalizeEditorHtml(draft.notes),
+      notes: normalizeEditorHtml(draft.notes) ?? (period ? "" : null),
       recurrenceRule: draft.repeat === "none" ? null : {
         frequency: draft.repeat,
         intervalCount: Math.max(1, Number(draft.repeatInterval) || 1),
