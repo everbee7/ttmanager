@@ -11,6 +11,9 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { RemindersPage } from "./pages/RemindersPage";
 import { WorklogPage } from "./pages/WorklogPage";
 import { TimerPage } from "./pages/TimerPage";
+import { AlarmsPage } from "./pages/AlarmsPage";
+import { AlarmRingPage } from "./pages/AlarmRingPage";
+import { WorldClockPage } from "./pages/WorldClockPage";
 import { WindowsPage } from "./pages/WindowsPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { ColorsPage } from "./pages/ColorsPage";
@@ -57,6 +60,8 @@ const router = createHashRouter([
       { path: "reminders", element: <RemindersPage /> },
       { path: "worklog", element: <WorklogPage /> },
       { path: "timer", element: <TimerPage /> },
+      { path: "alarms", element: <AlarmsPage /> },
+      { path: "clock", element: <WorldClockPage /> },
       { path: "windows", element: <WindowsPage /> },
       { path: "notes", element: <NotesPage /> },
       { path: "record", element: <RecordPage /> },
@@ -72,6 +77,7 @@ const router = createHashRouter([
   { path: "/overlay", element: <OverlayPage /> },
   { path: "/sticker", element: <StickerPage /> },
   { path: "/clips", element: <ClipsPage /> },
+  { path: "/alarm", element: <AlarmRingPage /> },
   { path: "/note", element: <StickyNotePage /> },
   { path: "/note-menu", element: <NoteMenuPage /> },
   { path: "/recbar", element: <RecorderBarPage /> },

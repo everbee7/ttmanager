@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from "react-router-dom";
-import { Activity, AppWindow, AudioLines, BellRing, CalendarDays, ListTodo, Video, CheckSquare, Clapperboard, Clock3, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Timer as TimerIcon } from "lucide-react";
+import { Activity, AlarmClock, AppWindow, AudioLines, BellRing, CalendarDays, ListTodo, Video, CheckSquare, Clapperboard, Clock3, Globe, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Timer as TimerIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -9,6 +9,9 @@ import { useEffect, useState } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toaster } from "@/components/Toaster";
 import { useTimer } from "@/lib/useTimer";
+import { nextAlarm, useAlarms } from "@/lib/useAlarms";
+import { useNow } from "@/lib/useNow";
+import { clockText } from "@/lib/worldClock";
 import { formatClock } from "@/components/ui";
 import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
 import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
@@ -24,6 +27,8 @@ const nav = [
   { to: "/reminders", label: "Reminders", icon: BellRing },
   { to: "/worklog", label: "Work log", icon: Activity },
   { to: "/timer", label: "Timer", icon: TimerIcon },
+  { to: "/alarms", label: "Alarms", icon: AlarmClock },
+  { to: "/clock", label: "World clock", icon: Globe },
   { to: "/notes", label: "Notes", icon: StickyNote },
   { to: "/record", label: "Record", icon: Video },
   { to: "/veditor", label: "VEditor", icon: Clapperboard },
@@ -86,9 +91,9 @@ export function AppShell() {
   if (lock.locked) return <LockScreen state={lock} />;
   return (
     <div className="flex h-full overflow-hidden bg-surface text-ink">
-      <motion.aside animate={{ width: collapsed ? 72 : sidebarWidth }} transition={{ duration: sidebarDragging ? 0 : 0.16 }} className="relative shrink-0 border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
+      <motion.aside animate={{ width: collapsed ? 72 : sidebarWidth }} transition={{ duration: sidebarDragging ? 0 : 0.16 }} className="relative flex shrink-0 flex-col border-r border-line bg-panel/95 px-3 py-3 shadow-panel">
         {!collapsed && <ResizeHandle label="Sidebar width" width={sidebarWidth} min={SIDEBAR.min} max={SIDEBAR.max} reset={SIDEBAR.width} onChange={setSidebarWidth} onDragging={setSidebarDragging} className="absolute -right-[5px] bottom-0 top-0" />}
-        <div className={`mb-5 flex items-center ${collapsed ? "justify-center" : "justify-between"}`}>
+        <div className={`mb-4 flex shrink-0 items-center ${collapsed ? "justify-center" : "justify-between"}`}>
           {!collapsed && (
             <div className="flex min-w-0 items-center gap-2">
               <img src="logo.svg" alt="" className="h-8 w-8 shrink-0" />
@@ -99,11 +104,11 @@ export function AppShell() {
             <Menu size={18} />
           </button>
         </div>
-        <nav className="space-y-1">
+        <nav className="thin-scroll -mx-1.5 min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-1.5 py-1 [@media(max-height:830px)]:space-y-0.5">
           {nav.filter((item) => item.to !== "/plan" || data?.settings.showWeeklyPlan).map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
+            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition [@media(max-height:830px)]:py-[6px] ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
               <item.icon size={18} className="shrink-0" />
-              {!collapsed && <span>{item.label}</span>}
+              {!collapsed && <span className="truncate">{item.label}</span>}
             </NavLink>
           ))}
         </nav>
@@ -130,6 +135,7 @@ export function AppShell() {
           <span className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5">{showActivity && loadingLabel ? <><span className="h-3 w-3 shrink-0 rounded-full border-2 border-accent border-t-transparent anim-spin" /> {loadingLabel}</> : "Scheduler active"}</span>
             <FooterTimer onOpen={() => navigate("/timer")} />
+            <FooterAlarm hours24={data?.settings.timeFormat === "24h"} onOpen={() => navigate("/alarms")} />
           </span>
           <span>{data ? `${data.tasks.filter((t) => t.status !== "completed").length} open tasks` : "Connecting to local service"}</span>
         </footer>
@@ -137,6 +143,19 @@ export function AppShell() {
       <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} weeklyPlan={Boolean(data?.settings.showWeeklyPlan)} />
       <Toaster />
     </div>
+  );
+}
+
+/** The next alarm, when it rings within a day. */
+function FooterAlarm({ hours24, onOpen }: { hours24: boolean; onOpen: () => void }) {
+  const next = nextAlarm(useAlarms());
+  const now = useNow();
+  if (!next?.nextMs || next.nextMs - now > 86_400_000) return null;
+  const { clock, half } = clockText(next.nextMs, "", hours24);
+  return (
+    <button className="focus-ring inline-flex items-center gap-1.5 rounded-[6px] px-1.5 tabular-nums hover:text-ink" onClick={onOpen} title={next.label || "Next alarm"}>
+      <AlarmClock size={12} /> {clock} {half}
+    </button>
   );
 }
 
