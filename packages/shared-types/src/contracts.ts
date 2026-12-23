@@ -108,8 +108,11 @@ export const AppSettingsSchema = z.object({
   activityTrackingEnabled: z.boolean().default(true),
   activityIdleMinutes: z.number().int().default(10),
   windowTools: z.lazy(() => WindowToolsSchema).optional().transform((value) => value ?? DEFAULT_WINDOW_TOOLS),
-  showWeeklyPlan: z.boolean().default(false)
+  showWeeklyPlan: z.boolean().default(false),
+  /** Null until the list is changed for the first time. */
+  worldClocks: z.array(z.object({ id: z.string(), zone: z.string(), label: z.string().default("") })).nullish().transform((value) => value ?? null)
 });
+export type WorldClock = { id: string; zone: string; label: string };
 
 export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
