@@ -3,7 +3,7 @@ import { RichTextView } from "@/components/RichTextEditor";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Edit3, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Fuse from "fuse.js";
 import { completeTask, createTask, deleteTask, getSnapshot, updateSettings, updateTask } from "@/lib/api";
 import { TaskEditor } from "@/components/TaskEditor";
@@ -397,7 +397,7 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOp
         </span>
         <div className="min-w-0 flex-1">
           <div className={`truncate pr-7 text-[14px] font-medium leading-5 ${task.status === "completed" ? "text-muted line-through" : ""}`}>{task.title}</div>
-          <div className="line-clamp-2 mt-1 text-[12px] leading-5 text-muted">{contentToPlain(task.content)}</div>
+          {contentToPlain(task.content) && <CardContent value={task.content} />}
           <div className="mt-2 flex h-[22px] min-w-0 gap-1.5 overflow-hidden">
             <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>
             {type && <Badge>{type.name}</Badge>}
@@ -410,6 +410,29 @@ function TaskCard({ task, selected, taskTypes, periods, timezone, onSelect, onOp
           <CalendarClock size={13} />
         </span>
       )}
+    </div>
+  );
+}
+
+const CARD_CONTENT_HEIGHT = 132;
+
+/** The content on a card, formatted as it was written. A long one fades out at the foot. */
+function CardContent({ value }: { value: string | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const measure = () => setCut(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [value]);
+  return (
+    // Only to look at: a press, a link or a checkbox on it belongs to the card.
+    <div ref={ref} className="pointer-events-none mt-1.5 overflow-hidden" inert style={{ maxHeight: CARD_CONTENT_HEIGHT, maskImage: cut ? "linear-gradient(to bottom, #000 70%, transparent)" : undefined }}>
+      <RichTextView value={value} className="text-[12px] text-muted" />
     </div>
   );
 }
