@@ -6,7 +6,8 @@ import { useSearchParams } from "react-router-dom";
 import { isZone, untilText, wallClock, type Alarm, type AlarmView } from "../../../electron/src/alarmTime";
 import { AlarmEditor, DAY_LETTERS, DAY_NAMES, type AlarmDraft } from "@/components/AlarmEditor";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, Switch } from "@/components/ui";
 import { getSnapshot } from "@/lib/api";
 import { messageOf, toast } from "@/lib/toast";
 import { nextAlarm, useAlarms } from "@/lib/useAlarms";
@@ -92,14 +93,14 @@ export function AlarmsPage() {
   const sorted = [...(alarms ?? [])].sort((a, b) => a.time.localeCompare(b.time) || a.label.localeCompare(b.label));
   const next = nextAlarm(alarms);
   return (
-    <div className="scroll-smooth-ui h-full overflow-auto p-6">
+    <div className="scroll-smooth-ui h-full overflow-auto p-5">
       <PageHeader title="Alarms">
         {bridge && <button type="button" className="focus-ring inline-flex items-center gap-1.5 rounded-[10px] bg-accent px-3 py-2 font-semibold text-surface hover:brightness-110" onClick={() => add()}><Plus size={16} /> Add alarm</button>}
       </PageHeader>
       {!bridge && <DesktopOnlyNotice />}
 
       {next?.nextMs && (
-        <button type="button" className="anim-fade focus-ring mb-5 flex w-full items-center gap-5 rounded-[18px] border border-accent/35 bg-gradient-to-r from-accent/20 via-accent/5 to-transparent p-5 text-left transition hover:border-accent/70" onClick={() => edit(draftOf(next))}>
+        <button type="button" className="anim-fade focus-ring mb-5 flex w-full items-center gap-5 rounded-[20px] border border-line bg-panel p-5 text-left transition hover:!border-white/35" onClick={() => edit(draftOf(next))}>
           <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-accent text-surface"><AlarmClock size={27} /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-[26px] font-semibold leading-tight tabular-nums">{untilText(next.nextMs - now)}</span>
