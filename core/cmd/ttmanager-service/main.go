@@ -154,6 +154,17 @@ func handleRPC(w http.ResponseWriter, svc appService, req rpcRequest) {
 		if decode(w, req.Payload, &input) {
 			writeOK(w, map[string]bool{"deleted": true}, s.DeleteTask(input.ID))
 		}
+	case "tasks.delete", "tasks.restore":
+		var input struct {
+			IDs []string `json:"ids"`
+		}
+		if decode(w, req.Payload, &input) {
+			change := s.DeleteTasks
+			if req.Type == "tasks.restore" {
+				change = s.RestoreTasks
+			}
+			writeOK(w, map[string]int{"changed": len(input.IDs)}, change(input.IDs))
+		}
 	case "taskType.create":
 		var input store.CreateTaskTypeInput
 		if decode(w, req.Payload, &input) {

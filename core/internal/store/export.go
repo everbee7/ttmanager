@@ -34,6 +34,14 @@ func (s *Store) UpdateSettings(values map[string]any) error {
 		"hideAlertsFromCapture": true, "activityTrackingEnabled": true, "activityIdleMinutes": true, "showWeeklyPlan": true,
 	}
 	for key, value := range values {
+		if encoded, ok, err := listSetting(key, value); err != nil {
+			return err
+		} else if ok {
+			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, encoded); err != nil {
+				return err
+			}
+			continue
+		}
 		if key == "windowTools" {
 			bytes, err := json.Marshal(value)
 			if err != nil {
@@ -384,6 +392,8 @@ func ImportJSONSnapshot(db *sql.DB, path string) error {
 		"boardSteps":           boardStepsString(snapshot.Settings.BoardSteps),
 		"intervalReminders":    intervalRemindersString(snapshot.Settings.IntervalReminders),
 		"showWeeklyPlan":       boolString(snapshot.Settings.ShowWeeklyPlan),
+		"alarms":               restoredList("alarms", snapshot.Settings.Alarms, snapshot.Settings.Alarms == nil),
+		"worldClocks":          restoredList("worldClocks", snapshot.Settings.WorldClocks, snapshot.Settings.WorldClocks == nil),
 		"windowTools":          restoredWindowTools(snapshot.Settings.WindowTools),
 	} {
 		if value != "" {
