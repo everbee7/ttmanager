@@ -15,7 +15,8 @@ import {
 } from "@/lib/veditor";
 import { drawSticker, textWidth } from "@/lib/veditorDraw";
 import { editProblem, exportVideo, loudness } from "@/lib/veditorExport";
-import { DesktopOnlyNotice, PageHeader } from "@/components/ui";
+import { HubTabs, PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice } from "@/components/ui";
 import { MAX_ZOOM, VEditorTimeline, followPointer, type Peaks, type Picked } from "@/components/VEditorTimeline";
 
 type Opened = { file: VideoFile; media: Mp4File; read: ReadAt; src: string };
@@ -364,7 +365,7 @@ export function VEditorPage() {
   return (
     <div className="flex h-full flex-col gap-3 p-5" {...dropProps}>
       <div className="flex min-h-10 items-center gap-3">
-        <h1 className="text-[26px] font-semibold">VEditor</h1>
+        <HubTabs />
         <span className="min-w-0 flex-1 truncate text-[13px] text-muted" title={opened.file.path}>{opened.file.name}</span>
         {saved && saving === null && (
           <span className="anim-fade flex items-center gap-1.5 rounded-[10px] border border-line px-2.5 py-1 text-[12px]">

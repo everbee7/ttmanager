@@ -3,7 +3,8 @@ import { Bell, BellOff, BellRing, EyeOff, Moon, Pause, Play, Plus, RotateCcw, Sh
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IntervalReminder, ReminderRuntimeStatus } from "@shared/contracts";
 import { getSnapshot, hasDesktopRuntime, updateSettings } from "@/lib/api";
-import { DesktopOnlyNotice, PageHeader, Switch, formatClock } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, Switch, formatClock } from "@/components/ui";
 import { TimeField } from "@/components/DateTimeFields";
 import { ringFraction, shortLeft } from "@/lib/reminderRing";
 
