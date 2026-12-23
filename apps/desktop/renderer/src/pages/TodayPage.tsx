@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { differenceInMinutes, format } from "date-fns";
-import { Activity, AppWindow, Bell, BellRing, CalendarClock, ChevronRight, ClipboardList, Clock, EyeOff, Focus, Globe, Moon, Palette, Pencil, Plus, Power, Target } from "lucide-react";
+import { Activity, AppWindow, Bell, BellRing, CalendarClock, ChevronRight, ClipboardList, Clock, EyeOff, Focus, Globe, Moon, Pencil, Plus, Power, Target } from "lucide-react";
 import { motion } from "framer-motion";
 import { getSnapshot } from "@/lib/api";
 import type { AppSettings, Task, TaskType, TimePeriod } from "@shared/contracts";
@@ -205,7 +205,7 @@ function setupRows(settings: AppSettings): SetupRow[] {
   const tray = [settings.closeToTray && "on close", settings.minimizeToTray && "on minimize"].filter(Boolean).join(", ");
   return [
     { icon: <Globe size={15} />, label: "Timezone", value: settings.defaultTimezone, to: "/settings?section=appearance" },
-    { icon: <Palette size={15} />, label: "Appearance", value: `${settings.theme[0].toUpperCase()}${settings.theme.slice(1)} · ${settings.timeFormat === "24h" ? "24-hour" : "12-hour"}`, to: "/settings?section=appearance" },
+    { icon: <Clock size={15} />, label: "Clock", value: settings.timeFormat === "24h" ? "24-hour" : "12-hour", to: "/settings?section=appearance" },
     { icon: <Bell size={15} />, label: "Notifications", value: !settings.notificationsEnabled ? "Off" : alerts ? `On · ${alerts}` : "On · none chosen", on: settings.notificationsEnabled && Boolean(alerts), to: "/settings?section=notifications" },
     { icon: <Moon size={15} />, label: "Quiet hours", value: settings.quietHoursEnabled ? `${settings.quietHoursStart} – ${settings.quietHoursEnd}` : "Off", on: settings.quietHoursEnabled, to: "/settings?section=notifications" },
     { icon: <BellRing size={15} />, label: "Reminders", value: reminders.length ? `${remindersOn} of ${reminders.length} on` : "None", on: remindersOn > 0, to: "/reminders" },
