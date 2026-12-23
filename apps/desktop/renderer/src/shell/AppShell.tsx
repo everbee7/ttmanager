@@ -1,5 +1,5 @@
-import { Outlet, NavLink, useLocation } from "react-router-dom";
-import { Activity, AlarmClock, AppWindow, AudioLines, BellRing, CalendarDays, ListTodo, Video, CheckSquare, Clapperboard, Clock3, Globe, LayoutDashboard, Menu, Pipette, Settings, StickyNote, Search, Timer as TimerIcon } from "lucide-react";
+import { Link, Outlet, useLocation } from "react-router-dom";
+import { Activity, AlarmClock, CalendarDays, CalendarRange, ListTodo, CheckSquare, Clapperboard, LayoutDashboard, Menu, Settings, Wrench, StickyNote, Search, Timer as TimerIcon, type LucideIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -10,6 +10,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { Toaster } from "@/components/Toaster";
 import { useTimer } from "@/lib/useTimer";
 import { nextAlarm, useAlarms } from "@/lib/useAlarms";
+import { HUBS, hubOf, lastTab, rememberTab } from "@/lib/hubs";
 import { useNow } from "@/lib/useNow";
 import { clockText } from "@/lib/worldClock";
 import { formatClock } from "@/components/ui";
@@ -18,29 +19,26 @@ import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
 
 const SIDEBAR = { width: 232, min: 190, max: 380 };
 
-const nav = [
+/** A page, or a hub of pages that opens on the tab it was left on. */
+const nav: ({ label: string; icon: LucideIcon } & ({ to: string; hub?: undefined } | { hub: string; to?: undefined }))[] = [
   { to: "/", label: "Today", icon: LayoutDashboard },
   { to: "/plan", label: "Weekly plan", icon: ListTodo },
-  { to: "/timeline", label: "Timeline", icon: Clock3 },
+  { to: "/timeline", label: "Timeline", icon: CalendarRange },
   { to: "/tasks", label: "Tasks", icon: CheckSquare },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
-  { to: "/reminders", label: "Reminders", icon: BellRing },
-  { to: "/worklog", label: "Work log", icon: Activity },
-  { to: "/timer", label: "Timer", icon: TimerIcon },
-  { to: "/alarms", label: "Alarms", icon: AlarmClock },
-  { to: "/clock", label: "World clock", icon: Globe },
   { to: "/notes", label: "Notes", icon: StickyNote },
-  { to: "/record", label: "Record", icon: Video },
-  { to: "/veditor", label: "VEditor", icon: Clapperboard },
-  { to: "/transcripts", label: "Transcripts", icon: AudioLines },
-  { to: "/windows", label: "Windows", icon: AppWindow },
-  { to: "/colors", label: "Colors", icon: Pipette },
+  { hub: "clock", label: "Clock", icon: AlarmClock },
+  { hub: "studio", label: "Studio", icon: Clapperboard },
+  { to: "/worklog", label: "Work log", icon: Activity },
+  { hub: "tools", label: "Tools", icon: Wrench },
   { to: "/settings", label: "Settings", icon: Settings }
 ];
 
 export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
+  const hub = hubOf(location.pathname);
+  useEffect(() => rememberTab(location.pathname), [location.pathname]);
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("tt.sidebarWidth", SIDEBAR.width, SIDEBAR.min, SIDEBAR.max);
   const [sidebarDragging, setSidebarDragging] = useState(false);
@@ -105,12 +103,16 @@ export function AppShell() {
           </button>
         </div>
         <nav className="thin-scroll -mx-1.5 min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-1.5 py-1 [@media(max-height:830px)]:space-y-0.5">
-          {nav.filter((item) => item.to !== "/plan" || data?.settings.showWeeklyPlan).map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} title={collapsed ? item.label : undefined} className={({ isActive }) => `focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition [@media(max-height:830px)]:py-[6px] ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
+          {nav.filter((item) => item.to !== "/plan" || data?.settings.showWeeklyPlan).map((item) => {
+            const target = item.to ?? lastTab(HUBS.find((one) => one.id === item.hub)!);
+            const isActive = item.hub ? hub?.id === item.hub : location.pathname === item.to;
+            return (
+            <Link key={item.label} to={target} aria-current={isActive ? "page" : undefined} title={collapsed ? item.label : undefined} className={`focus-ring flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition [@media(max-height:830px)]:py-[6px] ${collapsed ? "justify-center px-0" : "px-3"} ${isActive ? "bg-accent text-white shadow-sm shadow-orange-950/40" : "text-muted hover:bg-surface hover:text-ink"}`}>
               <item.icon size={18} className="shrink-0" />
               {!collapsed && <span className="truncate">{item.label}</span>}
-            </NavLink>
-          ))}
+            </Link>
+            );
+          })}
         </nav>
       </motion.aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -127,7 +129,8 @@ export function AppShell() {
           {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
-          <div key={location.pathname} className="anim-page h-full">
+          {/* Changing tabs within a hub keeps its place on screen. */}
+          <div key={hub?.id ?? location.pathname} className={`anim-page h-full ${hub?.id === "clock" ? "glass" : ""}`}>
             <Outlet />
           </div>
         </main>
