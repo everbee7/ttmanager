@@ -8,7 +8,8 @@ import { getSnapshot } from "@/lib/api";
 import { formatElapsed } from "@/lib/recorderEngine";
 import { findHits, languageName, transcriptHtml, transcriptParagraphs, transcriptText, transcriptTitle, wordCount } from "@/lib/transcripts";
 import { toast } from "@/lib/toast";
-import { DesktopOnlyNotice, PageHeader, Switch } from "@/components/ui";
+import { PageHeader } from "@/components/PageHeader";
+import { DesktopOnlyNotice, Switch } from "@/components/ui";
 import { HotkeyKeys, useHotkeyStates, useMediaSettings } from "./RecordPage";
 
 const OFF: TranscriberState = { status: "off", sessionId: null, sessionStartedAtMs: null, error: "", fileProgress: null };
@@ -143,11 +144,13 @@ function ActionCard({ icon, title, detail, hotkey, taken, disabled, active, prob
   return (
     <button className={`focus-ring group flex items-center gap-3.5 rounded-[14px] border bg-panel p-4 text-left shadow-panel transition hover:border-accent/60 disabled:opacity-50 ${active ? "border-red-500/50" : "border-line"}`} disabled={disabled} aria-pressed={active} onClick={onClick}>
       <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition ${active ? "bg-red-500 text-white" : "bg-accent/10 text-accent group-hover:bg-accent group-hover:text-surface"}`}>{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold">{title}</span>
-        <span className={`block truncate text-[12px] ${problem ? "text-urgent" : "text-muted"}`} title={detail}>{detail}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="min-w-[132px] flex-1">
+          <span className="block text-[15px] font-semibold">{title}</span>
+          <span className={`block truncate text-[12px] ${problem ? "text-urgent" : "text-muted"}`} title={detail}>{detail}</span>
+        </span>
+        <HotkeyKeys hotkey={hotkey} taken={taken} />
       </span>
-      <HotkeyKeys hotkey={hotkey} taken={taken} />
     </button>
   );
 }
