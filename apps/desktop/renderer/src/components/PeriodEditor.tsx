@@ -10,6 +10,7 @@ import { normalizeEditorHtml } from "@/lib/richText";
 import { durationLabel, shiftWallTime, wallMinutesBetween } from "@/lib/timeline";
 import { dateOfKey } from "@/lib/pickers";
 import { DateField, Stepper, TimeField } from "@/components/DateTimeFields";
+import { Kbd } from "@/components/ui";
 
 type RepeatFrequency = RecurrenceRule["frequency"];
 type Scope = "this" | "following" | "series";
@@ -182,7 +183,15 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
         <Dialog.Content
           className="anim-panel fixed bottom-5 right-5 top-5 z-50 flex w-[460px] flex-col overflow-hidden rounded-[16px] border border-line bg-panel shadow-[0_24px_60px_rgba(0,0,0,.45)]"
           aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            // While it asks something, Esc takes back the question and not the whole editor.
+            if (footer === "actions") return;
+            event.preventDefault();
+            setFooter("actions");
+          }}
           onKeyDown={(event) => {
+            // Enter still held down from asking must not answer.
+            if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) event.preventDefault();
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
               submit();
@@ -382,8 +391,8 @@ export function PeriodEditor({ open, period, defaultTimezone, defaultStart, savi
             {footer === "discard" && (
               <div className="anim-rise flex items-center gap-2">
                 <span className="min-w-0 flex-1 text-[13px] font-medium">Discard your changes?</span>
-                <button type="button" className="focus-ring rounded-[10px] border border-line px-3.5 py-2 text-[13px] transition hover:bg-surface" onClick={() => setFooter("actions")} autoFocus>Keep editing</button>
-                <button type="button" className="focus-ring rounded-[10px] bg-urgent px-3.5 py-2 text-[13px] font-semibold text-white transition hover:brightness-110" onClick={() => onOpenChange(false)}>Discard</button>
+                <button type="button" className="focus-ring rounded-[10px] border border-line px-3.5 py-2 text-[13px] transition hover:bg-surface" onClick={() => setFooter("actions")}>Keep editing <Kbd>Esc</Kbd></button>
+                <button type="button" className="focus-ring inline-flex items-center gap-2 rounded-[10px] bg-urgent px-3.5 py-2 text-[13px] font-semibold text-white transition hover:brightness-110" onClick={() => onOpenChange(false)} autoFocus>Discard <Kbd>Enter</Kbd></button>
               </div>
             )}
           </div>
@@ -400,10 +409,10 @@ function ScopeChoice({ title, tone, onPick, onBack }: { title: string; tone: "ac
     <div className="anim-rise">
       <div className="mb-2 flex items-center justify-between text-[13px] font-medium">
         {title}
-        <button type="button" className="focus-ring rounded-[8px] px-2 py-1 text-[12px] font-normal text-muted transition hover:bg-surface hover:text-ink" onClick={onBack}>Back</button>
+        <button type="button" className="focus-ring rounded-[8px] px-2 py-1 text-[12px] font-normal text-muted transition hover:bg-surface hover:text-ink" onClick={onBack}>Back <Kbd>Esc</Kbd></button>
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <button type="button" className="focus-ring rounded-[10px] border border-line px-2 py-2 text-[13px] transition hover:bg-surface" onClick={() => onPick("this")} autoFocus>Only this one</button>
+        <button type="button" className="focus-ring rounded-[10px] border border-line px-2 py-2 text-[13px] transition hover:bg-surface" onClick={() => onPick("this")} autoFocus>Only this one <Kbd>Enter</Kbd></button>
         <button type="button" className="focus-ring rounded-[10px] border border-line px-2 py-2 text-[13px] transition hover:bg-surface" onClick={() => onPick("following")}>This and later</button>
         <button type="button" className={`focus-ring rounded-[10px] px-2 py-2 text-[13px] transition hover:brightness-110 ${strong}`} onClick={() => onPick("series")}>All of them</button>
       </div>
