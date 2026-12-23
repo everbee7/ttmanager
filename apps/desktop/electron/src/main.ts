@@ -1,6 +1,6 @@
 import { mutedBadge, mutedIcon } from "./stateIcons";
 import { Updater } from "./updater";
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, shell } from "electron";
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -263,7 +263,7 @@ function createWindow(show = true) {
     show,
     title: "TT Manager",
     icon: appIconPath(),
-    backgroundColor: "#f4f5f7",
+    backgroundColor: "#0c0e1d",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
@@ -852,6 +852,8 @@ powerMonitor.on("shutdown", () => {
 
 void app.whenReady().then(() => {
   traceStartup("whenReady");
+  // The app is dark only, its title bar and system menus included.
+  nativeTheme.themeSource = "dark";
   displayMedia.install();
   startGoService();
   createTray();

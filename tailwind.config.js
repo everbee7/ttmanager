@@ -1,5 +1,4 @@
 export default {
-  darkMode: ["class"],
   content: ["./apps/desktop/renderer/index.html", "./apps/desktop/renderer/src/**/*.{ts,tsx}"],
   theme: {
     extend: {

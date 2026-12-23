@@ -9,11 +9,11 @@ import { LockSettings } from "@/components/AppLock";
 import { UpdateSettings } from "@/components/UpdateSettings";
 import { TimeField } from "@/components/DateTimeFields";
 import { Choices, SettingCard, SettingRow, SettingSwitch } from "@/components/ui";
-import { Bell, CheckCircle2, Database, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Lock, Monitor, Moon, Palette, Plus, RefreshCw, SlidersHorizontal, Sun, Tags, Trash2, TriangleAlert, X } from "lucide-react";
+import { Bell, CheckCircle2, Clock, Database, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Lock, Plus, RefreshCw, SlidersHorizontal, Tags, Trash2, TriangleAlert, X } from "lucide-react";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
-  { id: "appearance", label: "Appearance and time", icon: Palette },
+  { id: "appearance", label: "Time", icon: Clock },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "types", label: "Task types", icon: Tags },
   { id: "lock", label: "App lock", icon: Lock },
@@ -95,16 +95,7 @@ export function SettingsPage() {
 
           {section.id === "appearance" && (
             <>
-              <SettingCard title="Look">
-                <SettingRow label="Theme">
-                  <Choices label="Theme" value={settings?.theme} onChange={(theme) => save.mutate({ theme })} options={[
-                    { value: "system", label: <><Monitor size={14} /> System</> },
-                    { value: "light", label: <><Sun size={14} /> Light</> },
-                    { value: "dark", label: <><Moon size={14} /> Dark</> }
-                  ]} />
-                </SettingRow>
-              </SettingCard>
-              <SettingCard title="Time">
+              <SettingCard>
                 <SettingRow label="Timezone">
                   <select className="input !w-[240px]" aria-label="Timezone" value={settings?.defaultTimezone ?? ""} onChange={(event) => save.mutate({ defaultTimezone: event.target.value })}>
                     {(settings && !timezones.includes(settings.defaultTimezone) ? [settings.defaultTimezone, ...timezones] : timezones).map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
