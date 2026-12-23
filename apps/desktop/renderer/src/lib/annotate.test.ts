@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxOf, constrain, contrastOn, isTrivial, placeToolbar } from "./annotate";
+import { boxOf, constrain, contrastOn, isTrivial, placeToolbar, stepFont, textAt, textBox } from "./annotate";
 
 describe("screenshot annotations", () => {
   it("normalizes a drag in any direction to a box", () => {
@@ -25,8 +25,25 @@ describe("screenshot annotations", () => {
     expect(isTrivial({ ...style, kind: "rect", from: { x: 5, y: 5 }, to: { x: 6, y: 6 } }, 1)).toBe(true);
     expect(isTrivial({ ...style, kind: "rect", from: { x: 5, y: 5 }, to: { x: 60, y: 40 } }, 1)).toBe(false);
     expect(isTrivial({ ...style, kind: "pen", points: [{ x: 1, y: 1 }] }, 1)).toBe(true);
-    expect(isTrivial({ ...style, kind: "text", at: { x: 1, y: 1 }, text: "  \n " }, 1)).toBe(true);
+    expect(isTrivial({ ...style, kind: "text", at: { x: 1, y: 1 }, font: 18, text: "  \n " }, 1)).toBe(true);
     expect(isTrivial({ ...style, kind: "dot", at: { x: 1, y: 1 } }, 1)).toBe(false);
+  });
+
+  it("finds the text under the pointer, the topmost first", () => {
+    const measure = (line: string) => line.length * 10;
+    const text = { kind: "text" as const, color: "#EF4444", size: 1, font: 20, at: { x: 100, y: 100 }, text: "Hello\nyou" };
+    expect(textBox(text, 1, measure)).toEqual({ x: 100, y: 100, width: 50, height: 45 });
+    const shapes = [text, { ...text, at: { x: 130, y: 110 } }, { kind: "dot" as const, color: "#EF4444", size: 1, at: { x: 140, y: 120 } }];
+    expect(textAt(shapes, { x: 140, y: 120 }, 1, measure)).toBe(1);
+    expect(textAt(shapes, { x: 105, y: 105 }, 1, measure)).toBe(0);
+    expect(textAt(shapes, { x: 400, y: 105 }, 1, measure)).toBe(-1);
+  });
+
+  it("steps through the font sizes and stops at the ends", () => {
+    expect(stepFont(18, 1)).toBe(24);
+    expect(stepFont(18, -1)).toBe(14);
+    expect(stepFont(72, 1)).toBe(72);
+    expect(stepFont(12, -1)).toBe(12);
   });
 
   it("picks readable text for number badges", () => {

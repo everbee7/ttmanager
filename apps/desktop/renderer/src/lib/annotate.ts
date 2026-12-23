@@ -14,20 +14,47 @@ export type Shape =
   | (Style & { kind: "line" | "arrow" | "rect" | "ellipse" | "fill" | "blur"; from: Point; to: Point })
   | (Style & { kind: "dot"; at: Point })
   | (Style & { kind: "number"; at: Point; value: number })
-  | (Style & { kind: "text"; at: Point; text: string });
+  | TextShape;
+/** `font` is the height of the letters in screen pixels. */
+export type TextShape = Style & { kind: "text"; at: Point; text: string; font: number };
 
 export const COLORS = ["#EF4444", "#F97316", "#FACC15", "#22C55E", "#06B6D4", "#3B82F6", "#A855F7", "#EC4899", "#FFFFFF", "#111827"];
 export const SIZES = [0, 1, 2, 3];
 const LINE_WIDTHS = [2, 4, 7, 12];
-const FONT_SIZES = [14, 18, 26, 38];
+export const FONT_SIZES = [12, 14, 18, 24, 32, 48, 72];
 const DOT_RADII = [4, 7, 11, 16];
 const BADGE_RADII = [10, 13, 17, 22];
 
 const pick = (list: number[], size: number) => list[Math.min(list.length - 1, Math.max(0, Math.round(size)))];
 export const lineWidth = (size: number, scale: number) => pick(LINE_WIDTHS, size) * scale;
-export const fontSize = (size: number, scale: number) => pick(FONT_SIZES, size) * scale;
 export const FONT_FAMILY = '"Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
 export const LINE_HEIGHT = 1.25;
+export const textFont = (size: number) => `600 ${size}px ${FONT_FAMILY}`;
+
+/** The next font size up or down from this one. */
+export function stepFont(font: number, step: 1 | -1) {
+  const next = step > 0 ? FONT_SIZES.find((size) => size > font) : [...FONT_SIZES].reverse().find((size) => size < font);
+  return next ?? font;
+}
+
+/** The room a text takes on the picture. `measure` gives the width of a line in a font. */
+export function textBox(shape: TextShape, scale: number, measure: (line: string, font: string) => number): Box {
+  const size = shape.font * scale;
+  const lines = shape.text.split("\n");
+  return { x: shape.at.x, y: shape.at.y, width: Math.max(...lines.map((line) => measure(line, textFont(size)))), height: size * (1 + (lines.length - 1) * LINE_HEIGHT) };
+}
+
+/** The topmost text at a point, as its place in the list, or -1. A little beside the letters counts too. */
+export function textAt(shapes: Shape[], point: Point, scale: number, measure: (line: string, font: string) => number) {
+  const slack = 6 * scale;
+  for (let index = shapes.length - 1; index >= 0; index -= 1) {
+    const shape = shapes[index];
+    if (shape.kind !== "text") continue;
+    const box = textBox(shape, scale, measure);
+    if (point.x >= box.x - slack && point.x <= box.x + box.width + slack && point.y >= box.y - slack && point.y <= box.y + box.height + slack) return index;
+  }
+  return -1;
+}
 
 export function boxOf(a: Point, b: Point): Box {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
@@ -164,8 +191,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, scale: nu
       break;
     }
     case "text": {
-      const size = fontSize(shape.size, scale);
-      ctx.font = `600 ${size}px ${FONT_FAMILY}`;
+      const size = shape.font * scale;
+      ctx.font = textFont(size);
       ctx.textBaseline = "top";
       shape.text.split("\n").forEach((line, index) => ctx.fillText(line, shape.at.x, shape.at.y + index * size * LINE_HEIGHT));
       break;
