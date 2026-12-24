@@ -1,9 +1,10 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, nativeImage, screen, type NativeImage, type Rectangle } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, nativeImage, screen, shell, type NativeImage, type Rectangle } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { StickyNotes } from "./stickyNotes";
 import { formatColor, toHex, type ColorFormat, type Rgb } from "./color";
-import type { ScreenOverlay } from "./screenOverlay";
+import { isOtpLink } from "./otp";
+import type { QrAction, ScreenOverlay } from "./screenOverlay";
 import type { Stickers } from "./stickers";
 import type { ClipboardHistory } from "./clipboardHistory";
 import type { ColorHistory } from "./colorHistory";
@@ -12,16 +13,16 @@ import type { Recorder } from "./recorder";
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Backend = <T>(request: { type: string; payload?: unknown }, timeoutMs?: number) => Promise<ApiResponse<T>>;
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes", "qrScan", "authenticator"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 export type WindowToolsConfig = { enabled: boolean; opacityStep: number; hotkeys: Record<WindowAction, string>; colorFormat?: ColorFormat; hideFromCapture?: boolean; clipboardHistory?: boolean };
-export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void; /** Brings the app's window forward. */ openApp: () => void };
+export type ToolDeps = { overlay: ScreenOverlay; stickers: Stickers; clips: ClipboardHistory; colors: ColorHistory; notes: StickyNotes; toggleApp: () => void; recorder: Recorder; speech: SpeechTools; /** The app is locked: nothing private may come up. */ locked: () => boolean; /** Locks the app. False when there is no PIN to lock it with. */ lock: () => boolean; /** Opens the app where a PIN is set. */ askPin: () => void; /** Brings the app's window forward. */ openApp: () => void; /** Puts the accounts of a scanned code into the authenticator, and says what came of it. */ addOtp: (text: string) => string; /** Opens the authenticator. */ showOtp: () => void };
 /** Transcription and Windows live captions. Each call resolves with a short message to show, or nothing. */
 export type SpeechTools = { toggleTranscription: () => Promise<string | void>; toggleLiveCaptions: () => Promise<string | void> };
 export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off" | "paused";
 type TargetWindow = { handle: string; title: string; process: string; pinned: boolean; opacity: number; clickThrough: boolean; x: number; y: number; width: number; height: number };
 
-type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color" | "note" | "save" | "voice";
+type Icon = "pin" | "unpin" | "opacity" | "text" | "image" | "reset" | "error" | "busy" | "ghost" | "solid" | "color" | "note" | "save" | "voice" | "qr" | "key" | "online" | "offline";
 type OsdOptions = { target?: TargetWindow; area?: Rectangle; percent?: number; durationMs?: number; color?: string };
 
 /**
@@ -38,6 +39,7 @@ export class WindowTools {
   private states: Record<WindowAction, HotkeyState> = Object.fromEntries(WINDOW_ACTIONS.map((action) => [action, "off"])) as Record<WindowAction, HotkeyState>;
   private paused = false;
   private busy = false;
+  private qrDone: QrAction | null = null;
   /** What a shortcut asked for while the app was locked. */
   private afterUnlock: { action: WindowAction; at: number } | null = null;
   /** Runs while a shortcut is held by another program, to take it as soon as it is free. */
@@ -62,6 +64,18 @@ export class WindowTools {
   /** Starts the screen colour picker; also used by the Colors page. */
   pickColor() {
     return this.run("colorPick");
+  }
+
+  /** Looks for QR codes on the screen, for the QR and Authenticator pages. Resolves with what was done with one, or null. */
+  async scanQr() {
+    this.qrDone = null;
+    await this.run("qrScan");
+    return this.qrDone as QrAction | null;
+  }
+
+  /** A short message on screen from another part of the app. */
+  say(icon: "online" | "offline", text: string) {
+    if (!this.tools.overlay.isActive()) this.osd.show(icon, text, { durationMs: 2600 });
   }
 
   apply(config: WindowToolsConfig | undefined) {
@@ -173,7 +187,7 @@ export class WindowTools {
     if (this.busy) return;
     if (this.tools.locked()) {
       // Notes asked for while locked: the app comes forward to be unlocked, and the notes follow once it is.
-      if (action === "showNotes" || action === "toggleNotes" || action === "newNote") {
+      if (action === "showNotes" || action === "toggleNotes" || action === "newNote" || action === "authenticator") {
         this.afterUnlock = { action: action === "toggleNotes" ? "showNotes" : action, at: Date.now() };
         return this.tools.openApp();
       }
@@ -221,6 +235,23 @@ export class WindowTools {
     return this.osd.show("save", `Saved · ${path.basename(result.filePath)}`, { area: bounds, durationMs: 2200 });
   }
 
+  private useQr({ action, text }: { action: QrAction; text: string }, bounds: Rectangle) {
+    this.qrDone = action;
+    if (action === "add") {
+      if (this.tools.locked()) return this.osd.show("error", "TT Manager is locked", { area: bounds });
+      const message = this.tools.addOtp(text);
+      return this.osd.show("key", message, { area: bounds, durationMs: 2200 });
+    }
+    if (action === "open") {
+      if (!/^(https?:\/\/|mailto:)/i.test(text)) return this.osd.show("error", "That can't be opened", { area: bounds });
+      return void shell.openExternal(text);
+    }
+    // The key of an account never goes to the clipboard.
+    if (isOtpLink(text)) return;
+    clipboard.writeText(text);
+    return this.osd.show("qr", "Copied", { area: bounds });
+  }
+
   private async perform(action: WindowAction) {
     const step = this.config?.opacityStep ?? 10;
     switch (action) {
@@ -242,12 +273,22 @@ export class WindowTools {
       case "regionShot": {
         const pick = await this.tools.overlay.pick("shot");
         if (!pick) return;
+        if (pick.qr) return this.useQr(pick.qr, pick.bounds);
         if (pick.action === "text") return this.copyTextFrom(pick.image, pick.bounds);
         if (pick.action === "pin") return void this.tools.stickers.create(pick.image, pick.bounds);
         if (pick.action === "save") return this.saveImage(pick.image, pick.bounds);
         clipboard.writeImage(pick.image);
         const size = pick.image.getSize();
         return this.osd.show("image", `Screenshot copied · ${size.width}×${size.height}`, { area: pick.bounds });
+      }
+      case "qrScan": {
+        const pick = await this.tools.overlay.pick("qr");
+        if (pick?.qr) this.useQr(pick.qr, pick.bounds);
+        return;
+      }
+      case "authenticator": {
+        this.tools.showOtp();
+        return;
       }
       case "recordScreen":
         return this.tools.recorder.toggle("screen");
@@ -439,7 +480,11 @@ const ICONS: Record<Icon, string> = {
   color: '',
   note: '<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/>',
   save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
-  voice: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>'
+  voice: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
+  qr: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h2v2h-2zM21 15v6h-6"/><path d="M12 3v9H3"/>',
+  key: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  online: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/>',
+  offline: '<path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/>'
 };
 
 const OSD_HTML = `<!doctype html><html><head><meta charset="utf-8">

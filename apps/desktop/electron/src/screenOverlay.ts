@@ -1,10 +1,12 @@
 import { BrowserWindow, desktopCapturer, ipcMain, nativeImage, screen, type Display, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage, type Rectangle } from "electron";
 import type { Rgb } from "./color";
 
-export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
+export type OverlayMode = "text" | "shot" | "pin" | "color" | "record" | "qr";
 export type ShotAction = "copy" | "save" | "pin" | "text";
+/** What to do with a QR code that was read. */
+export type QrAction = "copy" | "open" | "add";
 /** `bounds` is where the region sits on the desktop; `area` is the same region in screen pixels. */
-export type RegionPick = { image: NativeImage; bounds: Rectangle; area: Rectangle; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } };
+export type RegionPick = { image: NativeImage; bounds: Rectangle; area: Rectangle; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean }; qr?: { action: QrAction; text: string } };
 /** What the recorder's area picker starts from: the sound switches, the windows on screen (screen pixels, front to back) and the last area (desktop coordinates). */
 export type RecordContext = { mic: boolean; systemAudio: boolean; windows: Rectangle[]; last: Rectangle | null };
 /** A frozen picture: one display, or every display joined into one (`display` is null, `area` is in screen pixels). */
@@ -13,6 +15,7 @@ type OverlayResult =
   | { kind: "cancel" }
   | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } }
   | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
+  | { kind: "qr"; action: QrAction; text: string; x: number; y: number; width: number; height: number }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
 type Session = {
   id: number;
@@ -26,12 +29,15 @@ type Session = {
 
 const IDLE_RELEASE_MS = 10 * 60_000;
 const ACTIONS: ShotAction[] = ["copy", "save", "pin", "text"];
+const QR_ACTIONS: QrAction[] = ["copy", "open", "add"];
+/** More than the largest QR code holds. */
+const MAX_QR_TEXT = 8000;
 /** A pick that nobody finishes is cancelled. Annotating a screenshot takes longer than dragging a region. */
 const PICK_TIMEOUT_MS = 2 * 60_000;
 const EDIT_TIMEOUT_MS = 30 * 60_000;
 const MAX_IMAGE_BYTES = 80 * 1024 * 1024;
 /** Modes where one selection may reach across displays. Colour picking stays on one display. */
-const JOINED_MODES: OverlayMode[] = ["shot", "text", "pin", "record"];
+const JOINED_MODES: OverlayMode[] = ["shot", "text", "pin", "record", "qr"];
 const JOINED_WINDOW = -1;
 const MAX_JOINED_SIDE = 16384;
 const MAX_JOINED_PIXELS = 48_000_000;
@@ -152,6 +158,11 @@ export class ScreenOverlay {
     const width = clamp(Math.round(result.width), 0, size.width - x);
     const height = clamp(Math.round(result.height), 0, size.height - y);
     if (width < 3 || height < 3) return this.end(null);
+    if (result.kind === "qr") {
+      if ((session.mode !== "qr" && session.mode !== "shot") || !QR_ACTIONS.includes(result.action) || typeof result.text !== "string" || !result.text || result.text.length > MAX_QR_TEXT) return this.end(null);
+      return this.end({ image: nativeImage.createEmpty(), qr: { action: result.action, text: result.text }, bounds: placeOf(shot, { x, y, width, height }), area: { x: shot.area.x + x, y: shot.area.y + y, width, height } });
+    }
+    if (session.mode === "qr") return this.end(null);
     const action = ACTIONS.includes(result.action as ShotAction) ? (result.action as ShotAction) : undefined;
     // An edited screenshot arrives as a finished picture; a plain region is cut from our own capture.
     let image = shot.image.crop({ x, y, width, height });

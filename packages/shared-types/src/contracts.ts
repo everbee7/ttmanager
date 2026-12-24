@@ -114,7 +114,7 @@ export const AppSettingsSchema = z.object({
 });
 export type WorldClock = { id: string; zone: string; label: string };
 
-export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes"] as const;
+export const WINDOW_ACTIONS = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot", "regionText", "regionShot", "pinShot", "colorPick", "clipHistory", "newNote", "toggleNotes", "showApp", "recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions", "lockApp", "showNotes", "hideNotes", "qrScan", "authenticator"] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
 export const COLOR_FORMATS = ["hex", "rgb", "hsl"] as const;
@@ -147,7 +147,9 @@ export const WindowToolsSchema = z.object({
     liveCaptions: z.string().default(""),
     lockApp: z.string().default(""),
     showNotes: z.string().default(""),
-    hideNotes: z.string().default("")
+    hideNotes: z.string().default(""),
+    qrScan: z.string().default(""),
+    authenticator: z.string().default("")
   }),
   colorFormat: z.enum(COLOR_FORMATS).default("hex"),
   hideFromCapture: z.boolean().default(true),
@@ -155,7 +157,7 @@ export const WindowToolsSchema = z.object({
 });
 
 export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
-  version: 8,
+  version: 9,
   enabled: true,
   opacityStep: 10,
   hotkeys: {
@@ -163,7 +165,8 @@ export const DEFAULT_WINDOW_TOOLS: z.infer<typeof WindowToolsSchema> = {
     copyText: "Ctrl+Alt+C", screenshot: "Ctrl+Alt+P", regionText: "Ctrl+Alt+X", regionShot: "Ctrl+Alt+Z", pinShot: "Ctrl+Alt+F",
     colorPick: "Ctrl+Alt+I", clipHistory: "Ctrl+Alt+V", newNote: "Ctrl+Alt+N", toggleNotes: "", showApp: "Ctrl+Alt+M",
     recordScreen: "Ctrl+Alt+R", recordAudio: "Ctrl+Alt+U", recordPause: "Ctrl+Alt+B", transcribe: "Ctrl+Alt+J", liveCaptions: "Ctrl+Alt+L",
-    lockApp: "Ctrl+Alt+K", showNotes: "Alt+S", hideNotes: "Alt+H"
+    lockApp: "Ctrl+Alt+K", showNotes: "Alt+S", hideNotes: "Alt+H",
+    qrScan: "Ctrl+Alt+Q", authenticator: "Ctrl+Alt+Y"
   },
   colorFormat: "hex",
   hideFromCapture: true,
@@ -266,7 +269,7 @@ export type HotkeyState = "active" | "unassigned" | "in-use" | "invalid" | "off"
 export type WindowToolsState = { hotkeys: Record<WindowAction, HotkeyState> };
 
 /** What a screen overlay is being used for. */
-export type OverlayMode = "text" | "shot" | "pin" | "color" | "record";
+export type OverlayMode = "text" | "shot" | "pin" | "color" | "record" | "qr";
 /** One screen's frozen picture, sent to its overlay window. Pixels are BGRA. */
 /** `screens` is set when the picture joins several displays: where each one sits in the window, the pointer's first. */
 export type OverlayFrame = { session: number; mode: OverlayMode; width: number; height: number; scale: number; screens?: Array<{ x: number; y: number; width: number; height: number }>; record?: OverlayRecord; pixels: Uint8Array };
@@ -275,11 +278,28 @@ type OverlayBox = { x: number; y: number; width: number; height: number };
 export type OverlayRecord = { mic: boolean; systemAudio: boolean; windows: OverlayBox[]; last: OverlayBox | null };
 /** What to do with an edited screenshot. */
 export type ShotAction = "copy" | "save" | "pin" | "text";
+/** What to do with a QR code that was read. */
+export type QrAction = "copy" | "open" | "add";
 export type OverlayResult =
   | { kind: "cancel" }
   | { kind: "region"; x: number; y: number; width: number; height: number; action?: ShotAction; record?: { mic: boolean; systemAudio: boolean } }
   | { kind: "image"; action: ShotAction; x: number; y: number; width: number; height: number; png: Uint8Array }
+  | { kind: "qr"; action: QrAction; text: string; x: number; y: number; width: number; height: number }
   | { kind: "color"; r: number; g: number; b: number; keepOpen: boolean };
+
+/** An account in the authenticator, with its code of the moment. `until` is when the code runs out, 0 for one that counts. */
+export type OtpView = { id: string; issuer: string; account: string; kind: "totp" | "hotp"; digits: number; period: number; pinned: boolean; code: string; until: number };
+export type OtpState = { status: "ready" | "locked" | "broken"; accounts: OtpView[] };
+export type OtpAdded = { added: number; already: number };
+export type OtpAccountInput = { issuer: string; account: string; secret: string; kind: "totp" | "hotp"; algorithm: "SHA1" | "SHA256" | "SHA512"; digits: number; period: number };
+
+/** The internet connection. `ms` is how long an answer took, null when none came. */
+export type NetSettings = { enabled: boolean; everySeconds: number; showIp: boolean; alert: boolean };
+export type NetSample = { at: number; ms: number | null };
+export type NetOutage = { from: number; to: number | null };
+export type NetDay = { day: string; upMs: number; downMs: number; drops: number; sum: number; count: number; max: number };
+export type NetState = { settings: NetSettings; status: "off" | "checking" | "online" | "offline"; ms: number | null; /** An answer that takes this long is slow for this connection. */ slowMs: number; since: number; ip: string; country: string; today: NetDay; recent: NetSample[] };
+export type NetDetails = { samples: NetSample[]; outages: NetOutage[]; days: NetDay[] };
 
 export const NOTE_COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "teal", "green", "lime", "brown", "gray", "white"] as const;
 /** One of the named papers, or a colour of the user's own written "#rrggbb". */

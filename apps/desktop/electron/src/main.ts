@@ -25,6 +25,9 @@ import { Recorder } from "./recorder";
 import { Transcriber } from "./transcriber";
 import { VideoEditor } from "./videoEditor";
 import { AppLock } from "./appLock";
+import { Authenticator } from "./authenticator";
+import { NetMonitor } from "./netMonitor";
+import { QrTools } from "./qrTools";
 
 type ApiRequest = { type: string; payload?: unknown };
 type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -182,6 +185,48 @@ const appLock = new AppLock({
     if (!state.locked) windowTools.unlocked();
   }
 });
+const authenticator = new Authenticator({
+  dataDir: () => app.getPath("userData"),
+  isMain: isMainWindow,
+  window: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+  locked: () => appLock.isLocked(),
+  checkPin: (pin) => appLock.confirm(pin),
+  copied: (code) => clipHistory.leaveOut(code),
+  changed: () => sendToMain("otp:changed", null)
+});
+let internetDown = false;
+const netMonitor = new NetMonitor({
+  dataDir: () => app.getPath("userData"),
+  isMain: isMainWindow,
+  changed: (state) => {
+    sendToMain("net:changed", state);
+    if ((state.status === "offline") !== internetDown) {
+      internetDown = state.status === "offline";
+      updateTrayTooltip();
+    }
+  },
+  turned: (online, downMs) => {
+    if (netMonitor.state().settings.alert && !notificationsPaused) windowTools.say(online ? "online" : "offline", online ? `Back online · ${formatDuration(downMs)}` : "No internet");
+  }
+});
+new QrTools({ isMain: isMainWindow, window: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), scan: () => void scanBehindApp() });
+
+/** Scans what the app's own window covers: it steps aside, and comes back when the scan is over. */
+async function scanBehindApp() {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) return;
+  const covering = window.isVisible() && !window.isMinimized();
+  if (covering) {
+    window.hide();
+    await new Promise((resolve) => setTimeout(resolve, 280));
+  }
+  const done = await windowTools.scanQr();
+  if (!covering || window.isDestroyed()) return;
+  // A page that was opened stays in front.
+  if (done === "open") window.minimize();
+  else showMainWindow();
+}
+
 const updater = new Updater({
   dataDir: () => app.getPath("userData"),
   publicKey: () => fs.readFileSync(path.join(app.getAppPath(), "resources", "update-public-key.pem"), "utf8"),
@@ -199,10 +244,17 @@ const updater = new Updater({
   log: (message) => logMessage(message)
 });
 const speech = { toggleTranscription: () => transcriber.toggle(), toggleLiveCaptions: () => transcriber.toggleLiveCaptions() };
-const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked(), lock: () => appLock.lock().locked, askPin: () => { showMainWindow(); sendToMain("lock:ask", null); }, openApp: () => showMainWindow() });
+const windowTools: WindowTools = new WindowTools(requestBackend, { overlay: screenOverlay, stickers, clips: clipHistory, colors: colorHistory, notes: stickyNotes, toggleApp: () => toggleMainWindow(), recorder, speech, locked: () => appLock.isLocked(), lock: () => appLock.lock().locked, askPin: () => { showMainWindow(); sendToMain("lock:ask", null); }, openApp: () => showMainWindow(), addOtp, showOtp: () => { showMainWindow(); sendToMain("app:navigate", "/authenticator"); } });
+
+function addOtp(text: string) {
+  const { added, already } = authenticator.addText(text);
+  sendToMain("app:navigate", "/authenticator");
+  if (!added) return already === 1 ? "Already in Authenticator" : "All of them are in Authenticator";
+  return added === 1 ? "Added to Authenticator" : `${added} accounts added`;
+}
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater, alarms } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater, alarms, authenticator, netMonitor } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -621,6 +673,7 @@ function updateTrayTooltip(state = countdownTimer.get()) {
   }
   const alarm = alarms.next();
   if (alarm?.nextMs) lines.push(`Alarm ${new Date(alarm.nextMs).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`);
+  if (internetDown) lines.push("No internet");
   tray.setToolTip(lines.join("\n"));
 }
 
@@ -814,6 +867,7 @@ app.on("will-quit", () => {
   transcriber.dispose();
   updater.dispose();
   alarms.dispose();
+  netMonitor.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {
@@ -838,10 +892,12 @@ powerMonitor.on("unlock-screen", () => {
 });
 powerMonitor.on("suspend", () => {
   systemSuspended = true;
+  netMonitor.suspend();
   activityTracker.onSuspend();
 });
 powerMonitor.on("resume", () => {
   systemSuspended = false;
+  netMonitor.resume();
   activityTracker.onResume();
   alarms.tick();
   void pollReminders();
@@ -860,6 +916,7 @@ void app.whenReady().then(() => {
   createWindow(!process.argv.includes("--hidden"));
   transcriber.autoStart();
   updater.start();
+  netMonitor.start();
   startScheduler();
   startPresenceLoop();
   clipHistory.start();
