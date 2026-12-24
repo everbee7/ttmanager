@@ -1,6 +1,8 @@
-import { Circle, CircleDot, Copy, Download, Droplet, Highlighter, Minus, MousePointer2, MoveUpRight, Pencil, Pin, Redo2, ScanText, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { Circle, CircleDot, Copy, Download, Droplet, Highlighter, Minus, MousePointer2, MoveUpRight, Pencil, Pin, QrCode, Redo2, ScanText, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { OverlayFrame, ShotAction } from "@shared/contracts";
+import type { OverlayFrame, QrAction, ShotAction } from "@shared/contracts";
+import { QrCard } from "@/components/QrCard";
+import { scanCanvas } from "@/lib/qrImage";
 import { boxOf, COLORS, constrain, drawShape, FONT_FAMILY, FONT_SIZES, isTrivial, LINE_HEIGHT, placeToolbar, SIZES, stepFont, textAt, textBox, textFont, type Box, type DragTool, type Point, type Shape, type TextShape, type Tool } from "@/lib/annotate";
 
 type Meta = Omit<OverlayFrame, "pixels">;
@@ -71,6 +73,9 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [barSize, setBarSize] = useState({ width: 660, height: 44 });
   const [busy, setBusy] = useState(false);
+  /** The QR codes within the selection, and whether they are shown. */
+  const [codes, setCodes] = useState<string[]>([]);
+  const [codesOpen, setCodesOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inkRef = useRef<HTMLCanvasElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -102,6 +107,16 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
     if (draft) drawShape(context, draft, scale, canvas.current ?? undefined);
     context.restore();
   }, [shapes, draft, sel, scale, canvas, moving, textEdit?.index]);
+
+  // Once the selection rests, it is searched for QR codes.
+  useEffect(() => {
+    if (dragging === "select" || dragging === "resize" || dragging === "move") return;
+    if (!sel) return setCodes([]);
+    const timer = window.setTimeout(() => {
+      if (canvas.current) setCodes(scanCanvas(canvas.current, { x: sel.x * scale, y: sel.y * scale, width: sel.width * scale, height: sel.height * scale }).map((code) => code.text));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [sel, dragging, canvas, scale]);
 
   useLayoutEffect(() => {
     const box = barRef.current?.getBoundingClientRect();
@@ -207,6 +222,9 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
   }
 
   const cancel = () => window.tt?.overlay.result(meta.session, { kind: "cancel" });
+  const useCode = (action: QrAction, text: string) => {
+    if (sel) window.tt?.overlay.result(meta.session, { kind: "qr", action, text, x: sel.x * scale, y: sel.y * scale, width: sel.width * scale, height: sel.height * scale });
+  };
 
   async function finish(action: ShotAction) {
     const base = canvas.current;
@@ -280,6 +298,7 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
     drag.current = next;
     setDragging(next.type);
     setPaletteOpen(false);
+    setCodesOpen(false);
     rootRef.current?.setPointerCapture(event.pointerId);
   }
 
@@ -493,6 +512,11 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
               )}
             </div>
           )}
+          {codesOpen && codes.length > 0 && (
+            <div className={`absolute right-0 max-h-[320px] w-[340px] space-y-2 overflow-auto ${bar.top + barSize.height + 190 > window.innerHeight ? "bottom-full mb-2" : "top-full mt-2"}`}>
+              {codes.map((text) => <QrCard key={text} text={text} onAct={useCode} className="bg-[#11131e]" />)}
+            </div>
+          )}
           <BarButton label="Move (V)" active={!tool} onClick={() => chooseTool(null)}><MousePointer2 size={16} /></BarButton>
           {TOOLS.map((item) => (
             <BarButton key={item.id} label={`${item.label} (${item.key})`} active={tool === item.id} onClick={() => chooseTool(tool === item.id ? null : item.id)}>{item.icon}</BarButton>
@@ -522,6 +546,7 @@ export function ScreenshotEditor({ meta, canvas }: { meta: Meta; canvas: RefObje
           <BarButton label="Undo (Ctrl+Z)" disabled={!past.length && !textEdit} onClick={undo}><Undo2 size={16} /></BarButton>
           <BarButton label="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></BarButton>
           <Divider />
+          {codes.length > 0 && <BarButton label="QR code" active={codesOpen} onClick={() => setCodesOpen(!codesOpen)}><QrCode size={16} /></BarButton>}
           <BarButton label="Copy text" onClick={() => void finish("text")}><ScanText size={16} /></BarButton>
           <BarButton label="Pin on screen" onClick={() => void finish("pin")}><Pin size={16} /></BarButton>
           <BarButton label="Save (Ctrl+S)" onClick={() => void finish("save")}><Download size={16} /></BarButton>
