@@ -49,7 +49,7 @@ func TestAnnotateShortcutMoves(t *testing.T) {
 	saved.Version = 7
 	saved.Hotkeys.RegionShot = "Ctrl+Alt+A"
 	saved.Hotkeys.ShowNotes = ""
-	if got := upgradeWindowTools(saved); got.Hotkeys.RegionShot != "Ctrl+Alt+Z" || got.Hotkeys.ShowNotes != "" || got.Version != 8 {
+	if got := upgradeWindowTools(saved); got.Hotkeys.RegionShot != "Ctrl+Alt+Z" || got.Hotkeys.ShowNotes != "" || got.Version != windowToolsVersion {
 		t.Fatalf("unexpected upgrade: %+v", got)
 	}
 	saved.Hotkeys.RegionShot = "Ctrl+Alt+9"

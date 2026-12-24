@@ -9,29 +9,31 @@ import (
 
 // WindowHotkeys are Electron accelerator strings ("" = not assigned).
 type WindowHotkeys struct {
-	Pin          string `json:"pin"`
-	ClickThrough string `json:"clickThrough"`
-	OpacityUp    string `json:"opacityUp"`
-	OpacityDown  string `json:"opacityDown"`
-	Reset        string `json:"reset"`
-	CopyText     string `json:"copyText"`
-	Screenshot   string `json:"screenshot"`
-	RegionText   string `json:"regionText"`
-	RegionShot   string `json:"regionShot"`
-	PinShot      string `json:"pinShot"`
-	ColorPick    string `json:"colorPick"`
-	ClipHistory  string `json:"clipHistory"`
-	NewNote      string `json:"newNote"`
-	ToggleNotes  string `json:"toggleNotes"`
-	ShowApp      string `json:"showApp"`
-	RecordScreen string `json:"recordScreen"`
-	RecordAudio  string `json:"recordAudio"`
-	RecordPause  string `json:"recordPause"`
-	Transcribe   string `json:"transcribe"`
-	LiveCaptions string `json:"liveCaptions"`
-	LockApp      string `json:"lockApp"`
-	ShowNotes    string `json:"showNotes"`
-	HideNotes    string `json:"hideNotes"`
+	Pin           string `json:"pin"`
+	ClickThrough  string `json:"clickThrough"`
+	OpacityUp     string `json:"opacityUp"`
+	OpacityDown   string `json:"opacityDown"`
+	Reset         string `json:"reset"`
+	CopyText      string `json:"copyText"`
+	Screenshot    string `json:"screenshot"`
+	RegionText    string `json:"regionText"`
+	RegionShot    string `json:"regionShot"`
+	PinShot       string `json:"pinShot"`
+	ColorPick     string `json:"colorPick"`
+	ClipHistory   string `json:"clipHistory"`
+	NewNote       string `json:"newNote"`
+	ToggleNotes   string `json:"toggleNotes"`
+	ShowApp       string `json:"showApp"`
+	RecordScreen  string `json:"recordScreen"`
+	RecordAudio   string `json:"recordAudio"`
+	RecordPause   string `json:"recordPause"`
+	Transcribe    string `json:"transcribe"`
+	LiveCaptions  string `json:"liveCaptions"`
+	LockApp       string `json:"lockApp"`
+	ShowNotes     string `json:"showNotes"`
+	HideNotes     string `json:"hideNotes"`
+	QrScan        string `json:"qrScan"`
+	Authenticator string `json:"authenticator"`
 }
 
 // WindowTools configures the global shortcuts for window and screen tools.
@@ -50,7 +52,7 @@ type WindowTools struct {
 	ClipboardHistory bool `json:"clipboardHistory"`
 }
 
-const windowToolsVersion = 8
+const windowToolsVersion = 9
 
 var acceleratorPattern = regexp.MustCompile(`^[A-Za-z0-9+=\-\[\];',./\x60\\]{1,48}$`)
 var validOpacitySteps = map[int]bool{5: true, 10: true, 15: true, 20: true, 25: true}
@@ -62,29 +64,31 @@ func defaultWindowTools() WindowTools {
 		Enabled:     true,
 		OpacityStep: 10,
 		Hotkeys: WindowHotkeys{
-			Pin:          "Ctrl+Alt+T",
-			ClickThrough: "Ctrl+Alt+G",
-			OpacityUp:    "Ctrl+Alt+=",
-			OpacityDown:  "Ctrl+Alt+-",
-			Reset:        "Ctrl+Alt+0",
-			CopyText:     "Ctrl+Alt+C",
-			Screenshot:   "Ctrl+Alt+P",
-			RegionText:   "Ctrl+Alt+X",
-			RegionShot:   "Ctrl+Alt+Z",
-			PinShot:      "Ctrl+Alt+F",
-			ColorPick:    "Ctrl+Alt+I",
-			ClipHistory:  "Ctrl+Alt+V",
-			NewNote:      "Ctrl+Alt+N",
-			ToggleNotes:  "",
-			ShowNotes:    "Alt+S",
-			HideNotes:    "Alt+H",
-			ShowApp:      "Ctrl+Alt+M",
-			RecordScreen: "Ctrl+Alt+R",
-			RecordAudio:  "Ctrl+Alt+U",
-			RecordPause:  "Ctrl+Alt+B",
-			Transcribe:   "Ctrl+Alt+J",
-			LiveCaptions: "Ctrl+Alt+L",
-			LockApp:      "Ctrl+Alt+K",
+			Pin:           "Ctrl+Alt+T",
+			ClickThrough:  "Ctrl+Alt+G",
+			OpacityUp:     "Ctrl+Alt+=",
+			OpacityDown:   "Ctrl+Alt+-",
+			Reset:         "Ctrl+Alt+0",
+			CopyText:      "Ctrl+Alt+C",
+			Screenshot:    "Ctrl+Alt+P",
+			RegionText:    "Ctrl+Alt+X",
+			RegionShot:    "Ctrl+Alt+Z",
+			PinShot:       "Ctrl+Alt+F",
+			ColorPick:     "Ctrl+Alt+I",
+			ClipHistory:   "Ctrl+Alt+V",
+			NewNote:       "Ctrl+Alt+N",
+			ToggleNotes:   "",
+			ShowNotes:     "Alt+S",
+			HideNotes:     "Alt+H",
+			ShowApp:       "Ctrl+Alt+M",
+			RecordScreen:  "Ctrl+Alt+R",
+			RecordAudio:   "Ctrl+Alt+U",
+			RecordPause:   "Ctrl+Alt+B",
+			Transcribe:    "Ctrl+Alt+J",
+			LiveCaptions:  "Ctrl+Alt+L",
+			LockApp:       "Ctrl+Alt+K",
+			QrScan:        "Ctrl+Alt+Q",
+			Authenticator: "Ctrl+Alt+Y",
 		},
 		ColorFormat:      "hex",
 		HideFromCapture:  true,
@@ -108,7 +112,7 @@ func parseWindowTools(raw string) WindowTools {
 }
 
 func (h *WindowHotkeys) all() []*string {
-	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions, &h.LockApp, &h.ShowNotes, &h.HideNotes}
+	return []*string{&h.Pin, &h.ClickThrough, &h.OpacityUp, &h.OpacityDown, &h.Reset, &h.CopyText, &h.Screenshot, &h.RegionText, &h.RegionShot, &h.PinShot, &h.ColorPick, &h.ClipHistory, &h.NewNote, &h.ToggleNotes, &h.ShowApp, &h.RecordScreen, &h.RecordAudio, &h.RecordPause, &h.Transcribe, &h.LiveCaptions, &h.LockApp, &h.ShowNotes, &h.HideNotes, &h.QrScan, &h.Authenticator}
 }
 
 // upgradeWindowTools gives tools added after the settings were saved their
@@ -171,8 +175,13 @@ func upgradeWindowTools(tools WindowTools) WindowTools {
 	}
 	// Version 8: "Screenshot & annotate" moves to Ctrl+Alt+Z, unless the user changed it
 	// or uses that shortcut for something else.
-	if tools.Hotkeys.RegionShot == "Ctrl+Alt+A" && !taken["ctrl+alt+z"] {
+	if tools.Version < 8 && tools.Hotkeys.RegionShot == "Ctrl+Alt+A" && !taken["ctrl+alt+z"] {
 		tools.Hotkeys.RegionShot = defaults.Hotkeys.RegionShot
+	}
+	if tools.Version < 9 {
+		// QR codes and the authenticator.
+		fill(&tools.Hotkeys.QrScan, defaults.Hotkeys.QrScan)
+		fill(&tools.Hotkeys.Authenticator, defaults.Hotkeys.Authenticator)
 	}
 	tools.Version = windowToolsVersion
 	return tools
