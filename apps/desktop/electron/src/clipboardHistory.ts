@@ -24,6 +24,8 @@ export class ClipboardHistory {
   private polling = false;
   private popup: BrowserWindow | null = null;
   private targetHandle = "";
+  /** What was copied last that is nobody's business: a one-time code. */
+  private unlisted = "";
 
   constructor(
     private backend: Backend,
@@ -48,6 +50,11 @@ export class ClipboardHistory {
   start() {
     if (this.timer) return;
     this.timer = setInterval(() => void this.poll(), POLL_MS);
+  }
+
+  /** This text is about to be copied and stays out of the list. */
+  leaveOut(text: string) {
+    this.unlisted = text;
   }
 
   /** Called when settings change; switching the history off forgets everything. */
@@ -127,7 +134,7 @@ export class ClipboardHistory {
   private capture() {
     const text = clipboard.readText();
     if (text.trim()) {
-      if (text.length > MAX_TEXT) return;
+      if (text.length > MAX_TEXT || text === this.unlisted) return;
       return this.add({ kind: "text", text, key: `t:${text}`, preview: "", width: 0, height: 0 });
     }
     if (!clipboard.availableFormats().some((format) => format.startsWith("image/"))) return;
