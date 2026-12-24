@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import type { OverlayFrame, OverlayMode } from "@shared/contracts";
 import { formatColor, rgbToHex, type Rgb } from "@/lib/color";
 import { RecordAreaPicker } from "@/components/RecordAreaPicker";
+import { QrPicker } from "@/components/QrPicker";
 import { ScreenshotEditor } from "@/components/ScreenshotEditor";
 
 type Meta = Omit<OverlayFrame, "pixels">;
 type Point = { x: number; y: number };
 
-type RegionMode = Exclude<OverlayMode, "color" | "shot" | "record">;
+type RegionMode = Exclude<OverlayMode, "color" | "shot" | "record" | "qr">;
 const REGION_LABELS: Record<RegionMode, { label: string; icon: typeof Type }> = {
   text: { label: "Copy text", icon: Type },
   pin: { label: "Pin", icon: Pin }
@@ -62,7 +63,9 @@ export function OverlayPage() {
           ? <ScreenshotEditor key={meta.session} meta={meta} canvas={canvasRef} />
           : meta.mode === "record"
             ? <RecordAreaPicker key={meta.session} meta={meta} />
-            : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
+            : meta.mode === "qr"
+              ? <QrPicker key={meta.session} meta={meta} canvas={canvasRef} />
+              : <RegionSelect key={meta.session} meta={meta} mode={meta.mode} />)}
     </div>
   );
 }

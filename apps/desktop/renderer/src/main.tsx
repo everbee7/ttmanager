@@ -17,6 +17,9 @@ import { WorldClockPage } from "./pages/WorldClockPage";
 import { WindowsPage } from "./pages/WindowsPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { ColorsPage } from "./pages/ColorsPage";
+import { QrPage } from "./pages/QrPage";
+import { AuthenticatorPage } from "./pages/AuthenticatorPage";
+import { InternetPage } from "./pages/InternetPage";
 import { OverlayPage } from "./pages/OverlayPage";
 import { StickerPage } from "./pages/StickerPage";
 import { ClipsPage } from "./pages/ClipsPage";
@@ -68,6 +71,9 @@ const router = createHashRouter([
       { path: "veditor", element: <VEditorPage /> },
       { path: "transcripts", element: <TranscriptsPage /> },
       { path: "colors", element: <ColorsPage /> },
+      { path: "qr", element: <QrPage /> },
+      { path: "authenticator", element: <AuthenticatorPage /> },
+      { path: "internet", element: <InternetPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
       { path: "settings", element: <SettingsPage /> }

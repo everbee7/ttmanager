@@ -15,6 +15,7 @@ import { useNow } from "@/lib/useNow";
 import { clockText } from "@/lib/worldClock";
 import { formatClock } from "@/components/ui";
 import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
+import { NetBar } from "@/components/NetBar";
 import { SkyStrip, TopClock, useSky } from "./Sky";
 import { ResizeHandle, useStoredWidth } from "@/components/ResizeHandle";
 
@@ -123,6 +124,7 @@ export function AppShell() {
           <SkyStrip sky={sky} now={now} />
           <div className="flex shrink-0 items-center gap-3">
             {zone && <TopClock now={now} zone={zone} hours24={data?.settings.timeFormat === "24h"} />}
+            <NetBar />
             <LockButton state={lock} />
           </div>
           {showActivity && loadingLabel && <div className="progress-line anim-fade" role="progressbar" aria-label={loadingLabel} />}

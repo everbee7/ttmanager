@@ -223,6 +223,34 @@ contextBridge.exposeInMainWorld("tt", {
     onState: (handler: (state: unknown) => void) => subscribe("lock:state", handler),
     onAsk: (handler: () => void) => subscribe("lock:ask", handler)
   },
+  otp: {
+    list: () => ipcRenderer.invoke("otp:list"),
+    addText: (text: string) => ipcRenderer.invoke("otp:addText", text),
+    add: (account: unknown) => ipcRenderer.invoke("otp:add", account),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke("otp:update", id, patch),
+    remove: (id: string) => ipcRenderer.invoke("otp:remove", id),
+    order: (ids: string[]) => ipcRenderer.invoke("otp:order", ids),
+    copy: (id: string) => ipcRenderer.invoke("otp:copy", id),
+    next: (id: string) => ipcRenderer.invoke("otp:next", id),
+    link: (id: string, pin: string) => ipcRenderer.invoke("otp:link", id, pin),
+    backup: (password: string, pin: string) => ipcRenderer.invoke("otp:backup", password, pin),
+    importFile: () => ipcRenderer.invoke("otp:import"),
+    unlockImport: (password: string) => ipcRenderer.invoke("otp:unlockImport", password),
+    onChange: (handler: () => void) => subscribe("otp:changed", handler)
+  },
+  qr: {
+    scan: () => ipcRenderer.invoke("qr:scan"),
+    copy: (png: Uint8Array) => ipcRenderer.invoke("qr:copy", png),
+    save: (kind: "png" | "svg", data: Uint8Array) => ipcRenderer.invoke("qr:save", kind, data)
+  },
+  net: {
+    state: () => ipcRenderer.invoke("net:state"),
+    details: () => ipcRenderer.invoke("net:details"),
+    set: (patch: unknown) => ipcRenderer.invoke("net:set", patch),
+    clear: () => ipcRenderer.invoke("net:clear"),
+    copyIp: () => ipcRenderer.invoke("net:copyIp"),
+    onChange: (handler: (state: unknown) => void) => subscribe("net:changed", handler)
+  },
   veditor: {
     choose: () => ipcRenderer.invoke("ved:choose"),
     open: (file: string) => ipcRenderer.invoke("ved:open", file),

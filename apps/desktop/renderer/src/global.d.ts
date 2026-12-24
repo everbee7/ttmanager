@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, NetDetails, NetSettings, NetState, OtpAccountInput, OtpAdded, OtpState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 import type { Alarm, AlarmView, RingingAlarm } from "../../electron/src/alarmTime";
 
 /** What the hidden listening window is told to do. */
@@ -195,6 +195,38 @@ declare global {
         onState: (handler: (state: LockState) => void) => () => void;
         /** The lock shortcut was pressed with no PIN set. */
         onAsk: (handler: () => void) => () => void;
+      };
+      otp?: {
+        list: () => Promise<OtpState>;
+        /** Links from sites and exports of Google Authenticator, one on each line. */
+        addText: (text: string) => Promise<OtpAdded>;
+        add: (account: OtpAccountInput) => Promise<OtpAdded>;
+        update: (id: string, patch: { issuer?: string; account?: string; pinned?: boolean }) => Promise<void>;
+        remove: (id: string) => Promise<void>;
+        order: (ids: string[]) => Promise<void>;
+        copy: (id: string) => Promise<void>;
+        next: (id: string) => Promise<void>;
+        /** The link that moves an account to another app. Asks for the PIN when there is one. */
+        link: (id: string, pin: string) => Promise<string>;
+        /** False when no file was chosen. */
+        backup: (password: string, pin: string) => Promise<boolean>;
+        /** "password": the file is encrypted, `unlockImport` goes on. Null when no file was chosen. */
+        importFile: () => Promise<OtpAdded | "password" | null>;
+        unlockImport: (password: string) => Promise<OtpAdded>;
+        onChange: (handler: () => void) => () => void;
+      };
+      qr?: {
+        scan: () => Promise<void>;
+        copy: (png: Uint8Array) => Promise<void>;
+        save: (kind: "png" | "svg", data: Uint8Array) => Promise<string | null>;
+      };
+      net?: {
+        state: () => Promise<NetState>;
+        details: () => Promise<NetDetails>;
+        set: (patch: Partial<NetSettings>) => Promise<NetState>;
+        clear: () => Promise<void>;
+        copyIp: () => Promise<boolean>;
+        onChange: (handler: (state: NetState) => void) => () => void;
       };
       veditor?: {
         choose: () => Promise<VideoFile | null>;

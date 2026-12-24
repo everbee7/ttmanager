@@ -28,6 +28,10 @@ export function CommandPalette({ open, onOpenChange, weeklyPlan }: { open: boole
     { label: "Open Transcripts", hint: "Studio: turn speech into text", run: () => navigate("/transcripts") },
     { label: "Open Windows", hint: "Tools: pin, opacity and capture hotkeys", run: () => navigate("/windows") },
     { label: "Open Colors", hint: "Tools: pick and convert colors", run: () => navigate("/colors") },
+    { label: "Open QR code", hint: "Tools: make and read QR codes", run: () => navigate("/qr") },
+    { label: "Scan QR code", hint: "Find a QR code on the screen", run: () => void window.tt?.qr?.scan() },
+    { label: "Open Authenticator", hint: "Tools: one-time codes for signing in", run: () => navigate("/authenticator") },
+    { label: "Open Internet", hint: "Tools: connection monitor, log and stats", run: () => navigate("/internet") },
     { label: "Open Settings", hint: "Configure the app", run: () => navigate("/settings") }
   ], [navigate, weeklyPlan]);
   const visible = query ? new Fuse(commands, { keys: ["label", "hint"], threshold: 0.35 }).search(query).map((r) => r.item) : commands;
