@@ -263,7 +263,7 @@ function createWindow(show = true) {
     show,
     title: "TT Manager",
     icon: appIconPath(),
-    backgroundColor: "#0c0e1d",
+    backgroundColor: "#080a12",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,

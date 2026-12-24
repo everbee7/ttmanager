@@ -17,7 +17,7 @@ describe("sky", () => {
   it("stays dark at every hour, and never jumps", () => {
     const light = (hour: number) => Number(/ ([\d.]+)%\)$/.exec(skyAt(hour).css["--sky-base"])![1]);
     for (let hour = 0; hour < 24; hour += 0.25) {
-      expect(light(hour)).toBeLessThanOrEqual(12);
+      expect(light(hour)).toBeLessThanOrEqual(5);
       expect(Math.abs(light(hour) - light(hour + 0.25))).toBeLessThan(1);
     }
   });

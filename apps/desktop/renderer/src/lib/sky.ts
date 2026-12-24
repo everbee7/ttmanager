@@ -16,10 +16,10 @@ export type Sky = {
 const SUNRISE = 6;
 const SUNSET = 20;
 
-const NIGHT: Tone = { base: [234, 50, 9], left: [92, 80, 226, 0.38], right: [40, 100, 196, 0.32], low: [108, 62, 190, 0.28], stars: 1 };
-const DAWN: Tone = { base: [244, 42, 11], left: [128, 92, 226, 0.36], right: [238, 132, 112, 0.24], low: [206, 92, 150, 0.22], stars: 0.25 };
-const DAY: Tone = { base: [224, 52, 12], left: [62, 122, 240, 0.34], right: [46, 176, 220, 0.3], low: [92, 100, 232, 0.22], stars: 0 };
-const DUSK: Tone = { base: [250, 44, 11], left: [132, 74, 214, 0.38], right: [240, 124, 74, 0.24], low: [214, 84, 160, 0.26], stars: 0.2 };
+const NIGHT: Tone = { base: [234, 44, 3.5], left: [92, 80, 226, 0.15], right: [40, 100, 196, 0.12], low: [108, 62, 190, 0.11], stars: 1 };
+const DAWN: Tone = { base: [244, 36, 4.5], left: [128, 92, 226, 0.16], right: [238, 132, 112, 0.11], low: [206, 92, 150, 0.1], stars: 0.25 };
+const DAY: Tone = { base: [226, 42, 5], left: [62, 122, 240, 0.15], right: [46, 176, 220, 0.13], low: [92, 100, 232, 0.1], stars: 0 };
+const DUSK: Tone = { base: [250, 38, 4.5], left: [132, 74, 214, 0.17], right: [240, 124, 74, 0.11], low: [214, 84, 160, 0.12], stars: 0.2 };
 
 /** The colours at these hours; in between they blend. */
 const KEYS: [hour: number, tone: Tone][] = [[0, NIGHT], [4.5, NIGHT], [6.5, DAWN], [9, DAY], [16, DAY], [19, DUSK], [21.5, NIGHT], [24, NIGHT]];
@@ -39,7 +39,7 @@ export function skyAt(hour: number): Sky {
   const day = at >= SUNRISE && at < SUNSET;
   const way = day ? (at - SUNRISE) / (SUNSET - SUNRISE) : ((at - SUNSET + 24) % 24) / (24 - SUNSET + SUNRISE);
   const height = 4 * way * (1 - way);
-  const glow: Tint = day ? [255, 206, 138, 0.05 + 0.13 * height] : [186, 202, 255, 0.04 + 0.1 * height];
+  const glow: Tint = day ? [255, 206, 138, 0.03 + 0.07 * height] : [186, 202, 255, 0.03 + 0.05 * height];
   return {
     body: day ? "sun" : "moon",
     way,
