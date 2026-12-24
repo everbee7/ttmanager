@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, Eye, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, RotateCcw, ScanText, Search, StickyNote, Type, X } from "lucide-react";
+import { AppWindow, AudioLines, Blend, Camera, Captions, CirclePause, ClipboardList, Mic, Video, Crop, Eye, EyeOff, Images, Lock, MousePointerClick, Pin, Pipette, QrCode, RotateCcw, ScanText, Search, ShieldCheck, StickyNote, Type, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_WINDOW_TOOLS, WINDOW_ACTIONS, type HotkeyState, type WindowAction, type WindowToolsSettings, type WindowToolsState } from "@shared/contracts";
 import { getSnapshot, updateSettings } from "@/lib/api";
@@ -19,6 +19,8 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   regionShot: { label: "Screenshot & annotate", icon: Crop },
   pinShot: { label: "Pin region on screen", icon: Images },
   colorPick: { label: "Pick color", icon: Pipette },
+  qrScan: { label: "Scan QR code", icon: QrCode },
+  authenticator: { label: "Open Authenticator", icon: ShieldCheck },
   clipHistory: { label: "Clipboard history", icon: ClipboardList },
   newNote: { label: "New sticky note", icon: StickyNote },
   showNotes: { label: "Show sticky notes", icon: Eye },
@@ -33,9 +35,9 @@ const ACTIONS: Record<WindowAction, { label: string; icon: typeof Pin }> = {
   liveCaptions: { label: "Windows live captions", icon: Captions }
 };
 const WINDOW_GROUP: WindowAction[] = ["pin", "clickThrough", "opacityUp", "opacityDown", "reset", "copyText", "screenshot"];
-const CAPTURE_GROUP: WindowAction[] = ["regionShot", "regionText", "pinShot", "colorPick"];
+const CAPTURE_GROUP: WindowAction[] = ["regionShot", "regionText", "pinShot", "colorPick", "qrScan"];
 const NOTES_GROUP: WindowAction[] = ["newNote", "showNotes", "hideNotes", "toggleNotes", "clipHistory"];
-const APP_GROUP: WindowAction[] = ["showApp", "lockApp"];
+const APP_GROUP: WindowAction[] = ["showApp", "lockApp", "authenticator"];
 const MEDIA_GROUP: WindowAction[] = ["recordScreen", "recordAudio", "recordPause", "transcribe", "liveCaptions"];
 const STEPS = [5, 10, 20, 25];
 

@@ -5,7 +5,7 @@ export type Hub = { id: string; label: string; tabs: HubTab[] };
 export const HUBS: Hub[] = [
   { id: "clock", label: "Clock", tabs: [{ to: "/alarms", label: "Alarms" }, { to: "/timer", label: "Timer" }, { to: "/reminders", label: "Reminders" }, { to: "/clock", label: "World clock" }] },
   { id: "studio", label: "Studio", tabs: [{ to: "/record", label: "Record" }, { to: "/veditor", label: "VEditor" }, { to: "/transcripts", label: "Transcripts" }] },
-  { id: "tools", label: "Tools", tabs: [{ to: "/windows", label: "Windows" }, { to: "/colors", label: "Colors" }] }
+  { id: "tools", label: "Tools", tabs: [{ to: "/windows", label: "Windows" }, { to: "/colors", label: "Colors" }, { to: "/qr", label: "QR code" }, { to: "/authenticator", label: "Authenticator" }, { to: "/internet", label: "Internet" }] }
 ];
 
 export const hubOf = (path: string) => HUBS.find((hub) => hub.tabs.some((tab) => tab.to === path)) ?? null;
