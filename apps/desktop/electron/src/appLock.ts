@@ -93,6 +93,11 @@ export class AppLock {
     return null;
   }
 
+  /** Asks for the PIN once more before something private is given out. Returns an error text, or null when it is right or there is none. */
+  confirm(pin: string) {
+    return !this.read() || this.check(pin) ? null : this.refusal();
+  }
+
   private refusal() {
     const wait = Math.ceil(Math.max(0, this.waitUntil - Date.now()) / 1000);
     return wait > 0 ? `Too many tries. Wait ${wait} seconds` : "Wrong PIN";
