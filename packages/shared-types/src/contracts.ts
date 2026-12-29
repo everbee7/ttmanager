@@ -414,6 +414,7 @@ export type UpdateStatus = {
   progress: number;
   message: string;
   checkedAtMs: number | null;
+  local: boolean;
   serving: { on: boolean; running: boolean; folder: string; port: number; addresses: string[]; version: string | null; error: string };
 };
 export type LockState = { hasPin: boolean; locked: boolean; waitMs: number };

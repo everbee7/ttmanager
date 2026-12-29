@@ -1,7 +1,8 @@
 /**
  * Updates over the local network. One computer serves the built files; every copy of the
  * app asks it now and then whether there is a newer version, fetches it, checks it and
- * installs it. Any copy of the app can be that server.
+ * installs it. Any copy of the app can be that server. On the computer the builds are made
+ * on, the folder with them is read directly when no server answers.
  */
 import { app, dialog, ipcMain, type BrowserWindow } from "electron";
 import { spawn } from "node:child_process";
@@ -15,7 +16,7 @@ import { compareVersions, isUpdateFileName, readSignedManifest, type UpdateFile,
 /** The computer the builds are made on. */
 export const DEFAULT_UPDATE_SERVER = "http://192.168.129.54:47615";
 const PORT = 47615;
-const CHECK_EVERY_MS = 4 * 60 * 60_000;
+const CHECK_EVERY_MS = 30 * 60_000;
 const FIRST_CHECK_MS = 30_000;
 const ANSWER_WITHIN_MS = 8_000;
 /** No update file is anywhere near this big; a server that sends more is not believed. */
@@ -36,6 +37,8 @@ export type UpdateStatus = {
   progress: number;
   message: string;
   checkedAtMs: number | null;
+  /** What was found came from a folder on this computer, not from the server. */
+  local: boolean;
   serving: { on: boolean; running: boolean; folder: string; port: number; addresses: string[]; version: string | null; error: string };
 };
 type Saved = { server: string; auto: boolean; serve: boolean; folder: string };
@@ -58,6 +61,8 @@ export class Updater {
   private message = "";
   private checkedAtMs: number | null = null;
   private manifest: UpdateManifest | null = null;
+  /** The folder `manifest` was read from, or null when the server sent it. */
+  private source: string | null = null;
   /** The downloaded, checked file of `manifest`. */
   private ready: string | null = null;
   private busy: Promise<void> | null = null;
@@ -96,6 +101,7 @@ export class Updater {
 
   /** Called once the app is up: serves if asked to, and looks for an update now and then. */
   start() {
+    this.findFolder();
     if (this.saved.serve) this.listen();
     if (this.kind() === "dev") return;
     this.timer = setTimeout(() => {
@@ -128,6 +134,7 @@ export class Updater {
       progress: this.progress,
       message: this.message,
       checkedAtMs: this.checkedAtMs,
+      local: this.source !== null,
       serving: { on: this.saved.serve, running: Boolean(this.server?.listening), folder: this.saved.folder, port: port(), addresses: addresses(), version: this.servedVersion(), error: this.serveError }
     };
   }
@@ -183,6 +190,7 @@ export class Updater {
     if (typeof patch?.folder === "string") next.folder = patch.folder.slice(0, 500);
     this.saved = next;
     this.save();
+    this.findFolder();
     if (next.serve && !this.server) this.listen();
     else if (!next.serve && this.server) {
       this.server.close();
@@ -192,6 +200,7 @@ export class Updater {
     if (next.server !== before.server) {
       // Another server: what was found on the old one no longer counts.
       this.manifest = null;
+      this.source = null;
       this.ready = null;
       this.latest = null;
       this.change("idle", "");
@@ -206,6 +215,34 @@ export class Updater {
     return app.isPackaged ? "installed" : "dev";
   }
 
+  /**
+   * A portable copy started from the build folder has the updates right beside it. The place
+   * is kept, so that an installed copy on the same computer knows it too.
+   */
+  private findFolder() {
+    const beside = process.env.PORTABLE_EXECUTABLE_DIR;
+    if (!beside || (this.saved.folder && fs.existsSync(path.join(this.saved.folder, "update.json")))) return;
+    const folder = path.join(beside, "updates");
+    if (!fs.existsSync(path.join(folder, "update.json"))) return;
+    this.saved = { ...this.saved, folder };
+    this.save();
+  }
+
+  /** What the server has or, when it gives nothing, what the folder on this computer has. Both have to be signed. */
+  private async look(): Promise<{ manifest: UpdateManifest; source: string | null }> {
+    try {
+      return { manifest: readSignedManifest(await getText(`${this.saved.server}/update.json`), this.deps.publicKey()), source: null };
+    } catch (error) {
+      const folder = this.saved.folder;
+      if (!folder) throw error;
+      try {
+        return { manifest: readSignedManifest(fs.readFileSync(path.join(folder, "update.json"), "utf8"), this.deps.publicKey()), source: folder };
+      } catch {
+        throw error;
+      }
+    }
+  }
+
   private change(state: State, message = "") {
     this.state = state;
     this.message = message;
@@ -218,8 +255,9 @@ export class Updater {
     this.change("checking");
     let manifest: UpdateManifest;
     try {
-      const body = await getText(`${this.saved.server}/update.json`);
-      manifest = readSignedManifest(body, this.deps.publicKey());
+      const found = await this.look();
+      manifest = found.manifest;
+      this.source = found.source;
     } catch (error) {
       this.checkedAtMs = Date.now();
       const offline = error instanceof Offline;
@@ -229,6 +267,7 @@ export class Updater {
         return this.change("ready");
       }
       this.latest = null;
+      this.source = null;
       return this.change(offline ? "offline" : "error", offline ? "" : error instanceof Error ? error.message : String(error));
     }
     this.checkedAtMs = Date.now();
@@ -267,7 +306,8 @@ export class Updater {
     if (fs.existsSync(target) && fs.statSync(target).size === file.size && (await sha512(target)) === file.sha512) return target;
     const part = `${target}.part`;
     let last = 0;
-    await getFile(`${this.saved.server}/files/${encodeURIComponent(file.name)}`, part, file.size, (done) => {
+    if (this.source) await fs.promises.copyFile(path.join(this.source, file.name), part);
+    else await getFile(`${this.saved.server}/files/${encodeURIComponent(file.name)}`, part, file.size, (done) => {
       this.progress = Math.min(1, done / file.size);
       if (Date.now() - last > 250) {
         last = Date.now();

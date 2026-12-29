@@ -788,7 +788,8 @@ async function applyStartupSetting() {
   const response = await requestBackend<{ settings?: { startWithWindows?: boolean } } | any>({ type: "snapshot" });
   if (response.ok) {
     const startWithWindows = Boolean(response.data.settings?.startWithWindows);
-    app.setLoginItemSettings({ openAtLogin: startWithWindows, path: process.execPath, args: ["--hidden"] });
+    // A portable copy runs from a temporary folder that is gone after it exits: Windows has to start the exe itself.
+    app.setLoginItemSettings({ openAtLogin: startWithWindows, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ["--hidden"] });
   }
 }
 
