@@ -1,6 +1,6 @@
 {
   "name": "ttmanager",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "private": true,
   "description": "Windows desktop time planner and task manager",
   "main": "apps/desktop/electron/dist/main.cjs",

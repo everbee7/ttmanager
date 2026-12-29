@@ -20,6 +20,8 @@ import { ColorsPage } from "./pages/ColorsPage";
 import { QrPage } from "./pages/QrPage";
 import { AuthenticatorPage } from "./pages/AuthenticatorPage";
 import { InternetPage } from "./pages/InternetPage";
+import { RewritePage } from "./pages/RewritePage";
+import { ChatPage } from "./pages/ChatPage";
 import { OverlayPage } from "./pages/OverlayPage";
 import { StickerPage } from "./pages/StickerPage";
 import { ClipsPage } from "./pages/ClipsPage";
@@ -74,6 +76,9 @@ const router = createHashRouter([
       { path: "qr", element: <QrPage /> },
       { path: "authenticator", element: <AuthenticatorPage /> },
       { path: "internet", element: <InternetPage /> },
+      { path: "humanize", element: <RewritePage key="humanize" tool="humanize" /> },
+      { path: "simplify", element: <RewritePage key="simplify" tool="simplify" /> },
+      { path: "chat", element: <ChatPage /> },
       { path: "history", element: <Navigate to="/" replace /> },
       { path: "reports", element: <Navigate to="/" replace /> },
       { path: "settings", element: <SettingsPage /> }
