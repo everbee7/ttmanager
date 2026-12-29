@@ -1,4 +1,5 @@
 import { mutedBadge, mutedIcon } from "./stateIcons";
+import { Ai } from "./ai";
 import { Updater } from "./updater";
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from "electron";
 import path from "node:path";
@@ -194,6 +195,7 @@ const authenticator = new Authenticator({
   copied: (code) => clipHistory.leaveOut(code),
   changed: () => sendToMain("otp:changed", null)
 });
+const ai = new Ai({ dataDir: () => app.getPath("userData"), isMain: isMainWindow, locked: () => appLock.isLocked(), send: (channel, payload) => sendToMain(channel, payload) });
 let internetDown = false;
 const netMonitor = new NetMonitor({
   dataDir: () => app.getPath("userData"),
@@ -254,7 +256,7 @@ function addOtp(text: string) {
 }
 
 // For driving the tools from a debugger during development; nothing in the app reads it.
-if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater, alarms, authenticator, netMonitor } });
+if (process.env.TTMANAGER_DEBUG) Object.assign(globalThis, { __tt: { windowTools, screenOverlay, stickers, clipHistory, colorHistory, stickyNotes, recorder, mediaSettings, transcriber, updater, alarms, authenticator, netMonitor, ai } });
 
 const intervalReminders = new IntervalReminderScheduler((reminder) => showIntervalReminder(reminder));
 
@@ -869,6 +871,7 @@ app.on("will-quit", () => {
   updater.dispose();
   alarms.dispose();
   netMonitor.dispose();
+  ai.dispose();
 });
 app.on("second-instance", showMainWindow);
 app.on("before-quit", (event) => {

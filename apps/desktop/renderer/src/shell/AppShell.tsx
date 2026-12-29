@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { Activity, AlarmClock, CalendarDays, CalendarRange, ListTodo, CheckSquare, Clapperboard, LayoutDashboard, Menu, Settings, Wrench, StickyNote, Search, Timer as TimerIcon, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, CalendarDays, CalendarRange, ListTodo, CheckSquare, Clapperboard, LayoutDashboard, Menu, Settings, Wrench, StickyNote, Search, Timer as TimerIcon, type LucideIcon, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { getSnapshot } from "@/lib/api";
@@ -15,6 +15,7 @@ import { useNow } from "@/lib/useNow";
 import { clockText } from "@/lib/worldClock";
 import { formatClock } from "@/components/ui";
 import { LockButton, LockScreen, useAppLock } from "@/components/AppLock";
+import { BrandMark } from "@/components/Brand";
 import { NetBar } from "@/components/NetBar";
 import { UpdateButton } from "@/components/UpdateButton";
 import { SkyStrip, TopClock, useSky } from "./Sky";
@@ -32,6 +33,7 @@ const nav: ({ label: string; icon: LucideIcon } & ({ to: string; hub?: undefined
   { to: "/notes", label: "Notes", icon: StickyNote },
   { hub: "clock", label: "Clock", icon: AlarmClock },
   { hub: "studio", label: "Studio", icon: Clapperboard },
+  { hub: "ai", label: "AI", icon: Sparkles },
   { to: "/worklog", label: "Work log", icon: Activity },
   { hub: "tools", label: "Tools", icon: Wrench },
   { to: "/settings", label: "Settings", icon: Settings }
@@ -139,7 +141,7 @@ export function AppShell() {
         </main>
         <footer className="flex h-8 items-center justify-between border-t border-line glass-bar px-5 text-[12px] text-muted">
           <span className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">{showActivity && loadingLabel ? <><span className="h-3 w-3 shrink-0 rounded-full border-2 border-accent border-t-transparent anim-spin" /> {loadingLabel}</> : "Scheduler active"}</span>
+            <span className="inline-flex items-center gap-1.5">{showActivity && loadingLabel ? <><BrandMark size={13} moving /> {loadingLabel}</> : "Scheduler active"}</span>
             <FooterTimer onOpen={() => navigate("/timer")} />
             <FooterAlarm hours24={data?.settings.timeFormat === "24h"} onOpen={() => navigate("/alarms")} />
           </span>

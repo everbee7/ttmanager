@@ -6,16 +6,18 @@ import type { AppSettings, DataTransferResult, Snapshot, TaskType } from "@share
 import { timezones } from "@/lib/timezones";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LockSettings } from "@/components/AppLock";
+import { AiSettings } from "@/components/AiSettings";
 import { UpdateSettings } from "@/components/UpdateSettings";
 import { TimeField } from "@/components/DateTimeFields";
 import { Choices, SettingCard, SettingRow, SettingSwitch } from "@/components/ui";
-import { Bell, CheckCircle2, Clock, Database, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Lock, Plus, RefreshCw, SlidersHorizontal, Tags, Trash2, TriangleAlert, X } from "lucide-react";
+import { Bell, CheckCircle2, Clock, Database, DatabaseBackup, FileJson, FileSpreadsheet, FolderOpen, History, Lock, Plus, RefreshCw, SlidersHorizontal, Sparkles, Tags, Trash2, TriangleAlert, X } from "lucide-react";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "appearance", label: "Time", icon: Clock },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "types", label: "Task types", icon: Tags },
+  { id: "ai", label: "AI", icon: Sparkles },
   { id: "lock", label: "App lock", icon: Lock },
   { id: "updates", label: "Version and updates", icon: RefreshCw },
   { id: "data", label: "Data", icon: Database }
@@ -53,7 +55,7 @@ export function SettingsPage() {
   const clearMutation = useMutation({ mutationFn: clearData, onSuccess: () => qc.invalidateQueries({ queryKey: ["snapshot"] }) });
   const settings = data?.settings;
   const [params, setParams] = useSearchParams();
-  const sections = SECTIONS.filter((item) => (item.id !== "lock" || window.tt?.lock) && (item.id !== "updates" || window.tt?.updates));
+  const sections = SECTIONS.filter((item) => (item.id !== "lock" || window.tt?.lock) && (item.id !== "updates" || window.tt?.updates) && (item.id !== "ai" || window.tt?.ai));
   const section = sections.find((item) => item.id === params.get("section")) ?? sections[0];
   return (
     <div className="flex h-full min-h-0">
@@ -151,6 +153,7 @@ export function SettingsPage() {
 
           {section.id === "lock" && <SettingCard><div className="p-4"><LockSettings /></div></SettingCard>}
           {section.id === "updates" && <UpdateSettings />}
+          {section.id === "ai" && <AiSettings />}
 
           {section.id === "data" && (
             <>
