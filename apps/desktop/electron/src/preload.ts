@@ -243,6 +243,24 @@ contextBridge.exposeInMainWorld("tt", {
     copy: (png: Uint8Array) => ipcRenderer.invoke("qr:copy", png),
     save: (kind: "png" | "svg", data: Uint8Array) => ipcRenderer.invoke("qr:save", kind, data)
   },
+  ai: {
+    state: () => ipcRenderer.invoke("ai:state"),
+    set: (patch: unknown) => ipcRenderer.invoke("ai:set", patch),
+    test: () => ipcRenderer.invoke("ai:test"),
+    rewrite: (run: string, tool: string, text: string, options: unknown) => ipcRenderer.invoke("ai:rewrite", run, tool, text, options),
+    stop: (run: string) => ipcRenderer.invoke("ai:stop", run),
+    saveAssistant: (assistant: unknown) => ipcRenderer.invoke("ai:saveAssistant", assistant),
+    removeAssistant: (id: string) => ipcRenderer.invoke("ai:removeAssistant", id),
+    chats: () => ipcRenderer.invoke("ai:chats"),
+    chat: (id: string) => ipcRenderer.invoke("ai:chat", id),
+    ask: (id: string | null, text: string, assistantId: string) => ipcRenderer.invoke("ai:ask", id, text, assistantId),
+    answer: (run: string, id: string) => ipcRenderer.invoke("ai:answer", run, id),
+    renameChat: (id: string, title: string) => ipcRenderer.invoke("ai:renameChat", id, title),
+    removeChat: (id: string) => ipcRenderer.invoke("ai:removeChat", id),
+    onDelta: (handler: (piece: unknown) => void) => subscribe("ai:delta", handler),
+    onChanged: (handler: (state: unknown) => void) => subscribe("ai:changed", handler),
+    onChats: (handler: (chats: unknown) => void) => subscribe("ai:chatsChanged", handler)
+  },
   net: {
     state: () => ipcRenderer.invoke("net:state"),
     details: () => ipcRenderer.invoke("net:details"),

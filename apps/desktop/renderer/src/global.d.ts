@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, NetDetails, NetSettings, NetState, OtpAccountInput, OtpAdded, OtpState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
+import type { AiChat, AiChatInfo, AiResult, AiRewriteOptions, AiSet, AiState, AiTool, CaptionEvent, MediaSettings, RecorderCommand, RecorderEvent, RecorderJob, RecorderSettings, RecorderState, RecordingFile, RecordingKind, VideoFile, LockState, NetDetails, NetSettings, NetState, OtpAccountInput, OtpAdded, OtpState, UpdateStatus, NoteLabel, DesktopNotes, Transcript, TranscriberState, TranscriptionSettings, Note, NotePatch, PlanItem, PlanItemInput, PlanItemPatch, ApiResponse, CreatePeriodInput, CreateTaskInput, CreateTaskTypeInput, DataTransferResult, ClipEntry, OverlayFrame, OverlayResult, ReminderRuntimeStatus, Snapshot, StickerInfo, TimerState, UpdatePeriodInput, UpdateTaskInput, UpdateTaskTypeInput, WindowToolsState, WorklogStatus } from "../../../../packages/shared-types/src/contracts";
 import type { Alarm, AlarmView, RingingAlarm } from "../../electron/src/alarmTime";
 
 /** What the hidden listening window is told to do. */
@@ -219,6 +219,25 @@ declare global {
         scan: () => Promise<void>;
         copy: (png: Uint8Array) => Promise<void>;
         save: (kind: "png" | "svg", data: Uint8Array) => Promise<string | null>;
+      };
+      ai?: {
+        state: () => Promise<AiState>;
+        set: (patch: AiSet) => Promise<AiState>;
+        test: () => Promise<{ ok: boolean; message: string }>;
+        /** Resolves when the text is finished; what is written until then comes through `onDelta`. */
+        rewrite: (run: string, tool: AiTool, text: string, options: AiRewriteOptions) => Promise<AiResult>;
+        stop: (run: string) => Promise<void>;
+        saveAssistant: (assistant: { id?: string; name?: string; instructions: string }) => Promise<string>;
+        removeAssistant: (id: string) => Promise<void>;
+        chats: () => Promise<AiChatInfo[]>;
+        chat: (id: string) => Promise<AiChat | null>;
+        ask: (id: string | null, text: string, assistantId: string) => Promise<AiChat>;
+        answer: (run: string, id: string) => Promise<AiResult & { chat: AiChat | null }>;
+        renameChat: (id: string, title: string) => Promise<void>;
+        removeChat: (id: string) => Promise<void>;
+        onDelta: (handler: (piece: { run: string; text: string }) => void) => () => void;
+        onChanged: (handler: (state: AiState) => void) => () => void;
+        onChats: (handler: (chats: AiChatInfo[]) => void) => () => void;
       };
       net?: {
         state: () => Promise<NetState>;

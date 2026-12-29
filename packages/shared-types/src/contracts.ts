@@ -417,6 +417,24 @@ export type UpdateStatus = {
   local: boolean;
   serving: { on: boolean; running: boolean; folder: string; port: number; addresses: string[]; version: string | null; error: string };
 };
+/** Claude: rewriting text and chats. */
+export type AiTool = "humanize" | "simplify";
+export type AiRewriteOptions = { tone?: string; length?: string; level?: string };
+export type AiProxyMode = "system" | "direct" | "custom";
+export type AiProxyScheme = "http" | "https" | "socks5";
+export type AiAssistant = { id: string; name: string; instructions: string; builtIn: boolean; changed: boolean };
+export type AiState = {
+  hasKey: boolean;
+  keyEnd: string;
+  model: string;
+  proxy: { mode: AiProxyMode; scheme: AiProxyScheme; address: string; username: string; hasPassword: boolean };
+  assistants: AiAssistant[];
+};
+export type AiSet = { key?: string; model?: string; proxy?: { mode?: AiProxyMode; scheme?: AiProxyScheme; address?: string; username?: string; password?: string } };
+export type AiMessage = { id: string; role: "user" | "assistant"; text: string; atMs: number; end?: "stopped" | "cut" | "refused" };
+export type AiChatInfo = { id: string; title: string; assistantId: string; updatedAtMs: number };
+export type AiChat = AiChatInfo & { messages: AiMessage[] };
+export type AiResult = { status: "done" | "stopped" | "cut" | "refused" | "error"; text: string; message?: string };
 export type LockState = { hasPin: boolean; locked: boolean; waitMs: number };
 /** A video opened in the video editor. */
 export type VideoFile = { path: string; name: string; size: number; modifiedAtMs: number };
